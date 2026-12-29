@@ -1028,6 +1028,7 @@
             books: [],
           }));
           this.state.books = createInitialBooks();
+          this.state.feedback = [];
           this.audio.play("ui_start");
         }
 
@@ -1093,6 +1094,7 @@
             }
 
             this.updatePlayer(dt);
+            this.updateFeedback(dt);
             if (this.input.wasKeyPressed("KeyE")) {
               this.handleInteraction();
             }
@@ -1377,15 +1379,82 @@
           return best;
         }
 
+        showFeedback(text, color, x, y, duration = 1.6) {
+          if (!this.state.feedback) this.state.feedback = [];
+          this.state.feedback.push({
+            text,
+            color,
+            x,
+            y,
+            timer: duration,
+            maxTimer: duration,
+          });
+        }
+
+        updateFeedback(dt) {
+          if (!this.state.feedback) return;
+          for (let i = this.state.feedback.length - 1; i >= 0; i--) {
+            const f = this.state.feedback[i];
+            f.timer -= dt;
+            f.y -= dt * 22;
+            if (f.timer <= 0) {
+              this.state.feedback.splice(i, 1);
+            }
+          }
+        }
+
+        findNearestShelf(player, maxDist = 72) {
+          if (!player || !this.state.shelves) return null;
+          let best = null;
+          let bestDist = maxDist;
+          for (const shelf of this.state.shelves) {
+            const cx = Math.max(shelf.x, Math.min(player.x, shelf.x + shelf.w));
+            const cy = Math.max(shelf.y, Math.min(player.y, shelf.y + shelf.h));
+            const d = Math.hypot(player.x - cx, player.y - cy);
+            if (d <= bestDist) {
+              bestDist = d;
+              best = shelf;
+            }
+          }
+          return best;
+        }
+
         handleInteraction() {
           const player = this.state.player;
           if (!player) return;
 
-          // Only one carried book at a time
+          // If carrying a book, try placing it on a nearby bookshelf
           if (player.carrying) {
+            const shelf = this.findNearestShelf(player, 68);
+            if (!shelf) return;
+
+            const book = player.carrying;
+            const fx = shelf.x + shelf.w / 2;
+            const fy = shelf.y + shelf.h + 10;
+
+            if (book.category === shelf.key) {
+              book.status = "shelved";
+              shelf.books.push(book);
+              player.carrying = null;
+              player.animState = player.moving ? "walking" : "idle";
+              this.state.score += 10;
+              this.state.booksShelved += 1;
+              this.showFeedback(`+10! Placed in ${shelf.label}`, "#7be098", fx, fy, 1.5);
+              this.audio.play("book_place_ok");
+            } else {
+              this.showFeedback(
+                `Wrong shelf! Needs ${book.categoryLabel}`,
+                "#f27d6b",
+                fx,
+                fy,
+                1.8
+              );
+              this.audio.play("book_place_wrong");
+            }
             return;
           }
 
+          // Otherwise, try picking up the nearest floor book
           const nearest = this.findNearestBook(player, 56);
           if (nearest) {
             nearest.status = "carried";
@@ -1393,6 +1462,66 @@
             player.animState = "carrying";
             this.audio.play("book_pickup");
           }
+        }
+
+        drawShelfPrompt(ctx, player) {
+          if (!player || !player.carrying) return;
+          const shelf = this.findNearestShelf(player, 68);
+          if (!shelf) return;
+
+          const C = CONFIG.COLORS;
+          const matches = player.carrying.category === shelf.key;
+          const label = matches
+            ? `[E] PLACE IN ${shelf.label} (+10)`
+            : `[E] PLACE • WRONG SHELF?`;
+
+          ctx.save();
+          // Highlight shelf border
+          drawRoundedRect(ctx, shelf.x - 3, shelf.y - 3, shelf.w + 6, shelf.h + 6, 7);
+          ctx.strokeStyle = matches ? "#7be098" : "#f27d6b";
+          ctx.lineWidth = 3;
+          ctx.stroke();
+
+          // Prompt badge
+          ctx.font = "bold 10.5px Georgia, serif";
+          const tw = ctx.measureText(label).width + 16;
+          const bx = shelf.x + shelf.w / 2 - tw / 2;
+          const by = shelf.y + shelf.h + 8;
+          drawRoundedRect(ctx, bx, by, tw, 20, 10);
+          ctx.fillStyle = "rgba(38, 26, 19, 0.92)";
+          ctx.fill();
+          ctx.strokeStyle = matches ? "#7be098" : "#f27d6b";
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+
+          ctx.fillStyle = C.cream;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(label, shelf.x + shelf.w / 2, by + 10.5);
+          ctx.restore();
+        }
+
+        drawFeedback(ctx) {
+          if (!this.state.feedback || this.state.feedback.length === 0) return;
+          ctx.save();
+          for (const f of this.state.feedback) {
+            const alpha = Math.max(0, Math.min(1, f.timer / (f.maxTimer * 0.4)));
+            ctx.globalAlpha = alpha;
+            ctx.font = "bold 14px Georgia, serif";
+            const tw = ctx.measureText(f.text).width + 20;
+            drawRoundedRect(ctx, f.x - tw / 2, f.y - 13, tw, 26, 13);
+            ctx.fillStyle = "rgba(32, 22, 16, 0.92)";
+            ctx.fill();
+            ctx.strokeStyle = f.color;
+            ctx.lineWidth = 1.8;
+            ctx.stroke();
+
+            ctx.fillStyle = f.color;
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(f.text, f.x, f.y + 0.5);
+          }
+          ctx.restore();
         }
 
         drawBooks(ctx, books, player) {
@@ -1485,11 +1614,14 @@
           } else if (this.state.scene === "playing") {
             this.renderer.drawRoom(ctx, this.state, true);
             this.drawBooks(ctx, this.state.books, this.state.player);
+            this.drawShelfPrompt(ctx, this.state.player);
             this.drawPlayer(ctx, this.state.player);
+            this.drawFeedback(ctx);
           } else if (this.state.scene === "paused") {
             this.renderer.drawRoom(ctx, this.state, true);
             this.drawBooks(ctx, this.state.books, this.state.player);
             this.drawPlayer(ctx, this.state.player);
+            this.drawFeedback(ctx);
             this.renderPauseOverlay(ctx);
           }
         }
