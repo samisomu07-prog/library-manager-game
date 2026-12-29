@@ -963,9 +963,9 @@
 
           ctx.font = "13.5px Georgia, serif";
           ctx.fillStyle = C.cream;
-          ctx.fillText(`DAY ${state.day}`, 212, 29);
-          ctx.fillText(`SCORE: ${state.score}`, 276, 29);
-          ctx.fillText(`REP: ${state.reputation}%`, 376, 29);
+          ctx.fillText(`DAY ${state.day}`, 206, 29);
+          ctx.fillText(`SCORE: ${state.score}`, 266, 29);
+          ctx.fillText(`DONE: ${state.completedRequestIds ? state.completedRequestIds.size : 0}`, 364, 29);
 
           // Pending visitor requests chips in HUD
           const pending = (state.requests || []).filter((r) => r.status === "pending");
@@ -1655,7 +1655,7 @@
             // Interaction prompt when player is nearby with a book
             if (isNearest) {
               const matches = player.carrying.category === v.requestedCategory;
-              const prompt = matches ? "[E] DELIVER (+25)" : `WANTS ${v.requestedLabel}`;
+              const prompt = matches ? "[E] DELIVER (+20)" : `[E] WRONG • WANTS ${v.requestedLabel}`;
               ctx.font = "bold 10px Georgia, serif";
               const pw = ctx.measureText(prompt).width + 14;
               drawRoundedRect(ctx, v.x - pw / 2, v.y + 20, pw, 18, 9);
@@ -1701,23 +1701,23 @@
                 this.state.visitors = this.state.visitors.filter((v) => v.id !== visitor.id);
                 player.carrying = null;
                 player.animState = player.moving ? "walking" : "idle";
-                this.state.score += 25;
+                this.state.score += 20;
                 this.state.patronsServed += 1;
                 this.showFeedback(
-                  `+25! ${req.requestId} Completed`,
+                  `✓ +20! Delivered ${req.requestId}`,
                   "#7be098",
                   visitor.x,
                   visitor.y - 26,
-                  1.6
+                  1.7
                 );
                 this.audio.play("visitor_served");
               } else {
                 this.showFeedback(
-                  `Visitor wants ${visitor.requestedLabel}!`,
+                  `✕ Wrong book! Needs ${visitor.requestedLabel}`,
                   "#f27d6b",
                   visitor.x,
                   visitor.y - 26,
-                  1.7
+                  1.8
                 );
                 this.audio.play("book_place_wrong");
               }
