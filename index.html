@@ -1157,11 +1157,18 @@
           this.state.nextRequestId = 1;
           this.state.requests = [];
           this.state.completedRequestIds = new Set();
-          this.state.visitors = [
-            this.createVisitor(0, "fiction"),
-            this.createVisitor(1, "science"),
-            this.createVisitor(2, "history"),
-          ];
+          this.state.visitors =
+            lvl === 3
+              ? [
+                  this.createVisitor(0, "technology"),
+                  this.createVisitor(1, "literature"),
+                  this.createVisitor(2, "history"),
+                ]
+              : [
+                  this.createVisitor(0, "fiction"),
+                  this.createVisitor(1, "science"),
+                  this.createVisitor(2, "history"),
+                ];
           this.state.requestsSpawned = 3;
           this.state.visitorRespawnTimer = 0;
           this.state.movingObstacles = this.createMovingObstacles(this.state.level);
@@ -1210,6 +1217,19 @@
               min: 196,
               max: 280,
               speed: 58,
+              dir: -1,
+            });
+            list.push({
+              id: "moving-shelf-2",
+              type: "shelf",
+              x: 420,
+              y: 312,
+              w: 76,
+              h: 24,
+              axis: "x",
+              min: 310,
+              max: 560,
+              speed: 74,
               dir: -1,
             });
           }
@@ -1770,11 +1790,18 @@
         }
 
         createVisitor(slotIndex, forcedCategory = null) {
-          const slots = [
-            { x: 392, y: 492 },
-            { x: 480, y: 492 },
-            { x: 568, y: 492 },
-          ];
+          const slots =
+            this.state.level === 3
+              ? [
+                  { x: 256, y: 472 },
+                  { x: 480, y: 504 },
+                  { x: 642, y: 482 },
+                ]
+              : [
+                  { x: 392, y: 492 },
+                  { x: 480, y: 492 },
+                  { x: 568, y: 492 },
+                ];
           const shirtPalette = ["#4b7b9a", "#c96f53", "#6d5f9e", "#4f8c6e", "#b87a3b"];
           const hairPalette = ["#3d281c", "#6e472b", "#262121", "#8c5c32", "#4a3228"];
           const cats = CONFIG.CATEGORIES;
