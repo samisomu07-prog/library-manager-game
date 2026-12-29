@@ -1148,7 +1148,125 @@
           ];
           this.state.requestsSpawned = 3;
           this.state.visitorRespawnTimer = 0;
+          this.state.movingObstacles = this.createMovingObstacles(this.state.level);
           this.audio.play("ui_start");
+        }
+
+        createMovingObstacles(level) {
+          if (level !== 2) return [];
+          return [
+            {
+              id: "moving-shelf-1",
+              type: "shelf",
+              x: 340,
+              y: 168,
+              w: 88,
+              h: 26,
+              axis: "x",
+              min: 246,
+              max: 626,
+              speed: 62,
+              dir: 1,
+            },
+            {
+              id: "moving-partition-1",
+              type: "partition",
+              x: 684,
+              y: 224,
+              w: 18,
+              h: 82,
+              axis: "y",
+              min: 196,
+              max: 274,
+              speed: 44,
+              dir: 1,
+            },
+          ];
+        }
+
+        updateMovingObstacles(dt) {
+          const list = this.state.movingObstacles;
+          if (!list || list.length === 0) return;
+
+          for (const ob of list) {
+            if (ob.axis === "x") {
+              ob.x += ob.speed * ob.dir * dt;
+              if (ob.x <= ob.min) {
+                ob.x = ob.min;
+                ob.dir = 1;
+              } else if (ob.x + ob.w >= ob.max + ob.w) {
+                ob.x = ob.max;
+                ob.dir = -1;
+              }
+            } else {
+              ob.y += ob.speed * ob.dir * dt;
+              if (ob.y <= ob.min) {
+                ob.y = ob.min;
+                ob.dir = 1;
+              } else if (ob.y >= ob.max) {
+                ob.y = ob.max;
+                ob.dir = -1;
+              }
+            }
+          }
+        }
+
+        drawMovingObstacles(ctx) {
+          const list = this.state.movingObstacles;
+          if (!list || list.length === 0) return;
+
+          for (const ob of list) {
+            ctx.save();
+            // Subtle floor track showing movement boundaries
+            ctx.strokeStyle = "rgba(90, 59, 40, 0.35)";
+            ctx.setLineDash([5, 5]);
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            if (ob.axis === "x") {
+              ctx.moveTo(ob.min + 8, ob.y + ob.h / 2);
+              ctx.lineTo(ob.max + ob.w - 8, ob.y + ob.h / 2);
+            } else {
+              ctx.moveTo(ob.x + ob.w / 2, ob.min + 8);
+              ctx.lineTo(ob.x + ob.w / 2, ob.max + ob.h - 8);
+            }
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            // Drop shadow
+            ctx.fillStyle = "rgba(30, 18, 10, 0.28)";
+            drawRoundedRect(ctx, ob.x + 3, ob.y + 4, ob.w, ob.h, 5);
+            ctx.fill();
+
+            if (ob.type === "shelf") {
+              // Rolling bookshelf cart
+              ctx.fillStyle = "#6e4429";
+              drawRoundedRect(ctx, ob.x, ob.y, ob.w, ob.h, 5);
+              ctx.fill();
+              ctx.strokeStyle = "#362012";
+              ctx.lineWidth = 2;
+              ctx.stroke();
+
+              // Colorful mini book spines
+              const colors = CONFIG.COLORS.bookColors;
+              for (let bx = ob.x + 8, i = 0; bx < ob.x + ob.w - 10; bx += 11, i++) {
+                ctx.fillStyle = colors[i % colors.length];
+                ctx.fillRect(bx, ob.y + 5, 8, ob.h - 10);
+              }
+            } else {
+              // Sliding library partition
+              ctx.fillStyle = "#4b6b78";
+              drawRoundedRect(ctx, ob.x, ob.y, ob.w, ob.h, 4);
+              ctx.fill();
+              ctx.strokeStyle = "#263942";
+              ctx.lineWidth = 2;
+              ctx.stroke();
+
+              // Brass accent strip
+              ctx.fillStyle = "#d4a84f";
+              ctx.fillRect(ob.x + ob.w / 2 - 2, ob.y + 10, 4, ob.h - 20);
+            }
+            ctx.restore();
+          }
         }
 
         start() {
@@ -1220,6 +1338,7 @@
               return;
             }
 
+            this.updateMovingObstacles(dt);
             this.updatePlayer(dt);
             this.updateVisitors(dt);
             this.updateFeedback(dt);
@@ -1360,8 +1479,13 @@
           player.x = Math.max(bounds.minX, Math.min(bounds.maxX, player.x));
           player.y = Math.max(bounds.minY, Math.min(bounds.maxY, player.y));
 
-          // Resolve collisions against solid furniture, shelves, counter, and storage walls
+          // Resolve collisions against solid furniture, shelves, counter, storage walls & moving obstacles
           const colliders = this.renderer.getColliders();
+          if (this.state.movingObstacles && this.state.movingObstacles.length > 0) {
+            for (const ob of this.state.movingObstacles) {
+              colliders.push(ob);
+            }
+          }
           for (let pass = 0; pass < 2; pass++) {
             for (const rect of colliders) {
               this.resolveCircleRectCollision(player, rect);
@@ -2053,6 +2177,7 @@
             this.renderTitleOverlay(ctx);
           } else if (this.state.scene === "playing") {
             this.renderer.drawRoom(ctx, this.state, true);
+            this.drawMovingObstacles(ctx);
             this.drawBooks(ctx, this.state.books, this.state.player);
             this.drawVisitors(ctx, this.state.player);
             this.drawShelfPrompt(ctx, this.state.player);
@@ -2060,6 +2185,7 @@
             this.drawFeedback(ctx);
           } else if (this.state.scene === "paused") {
             this.renderer.drawRoom(ctx, this.state, true);
+            this.drawMovingObstacles(ctx);
             this.drawBooks(ctx, this.state.books, this.state.player);
             this.drawVisitors(ctx, this.state.player);
             this.drawPlayer(ctx, this.state.player);
