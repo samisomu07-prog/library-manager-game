@@ -1079,6 +1079,8 @@
           this.startButton = { x: 350, y: 428, w: 260, h: 56 };
           this.resumeButton = { x: 370, y: 290, w: 220, h: 52 };
           this.titleButton = { x: 370, y: 356, w: 220, h: 52 };
+          this.nextLevelButton = { x: 290, y: 368, w: 180, h: 48 };
+          this.restartButton = { x: 490, y: 368, w: 180, h: 48 };
 
           this.loop = this.loop.bind(this);
         }
@@ -1111,6 +1113,9 @@
           this.state.level = 1;
           this.state.levelName = "Library Basics";
           this.state.targetRequests = 3;
+          this.state.levelCompleted = false;
+          this.state.levelBonusAwarded = false;
+          this.state.levelNotice = "";
           this.state.books = createInitialBooks();
           this.state.feedback = [];
           this.state.nextRequestId = 1;
@@ -1194,15 +1199,21 @@
               this.handleInteraction();
             }
 
-            // Check Level 1 completion: all misplaced books arranged & all visitor requests done
+            // Check Level 1 completion ONCE (never duplicates rewards)
             const floorBooks = this.state.books.filter((b) => b.status === "floor").length;
             const carrying = Boolean(this.state.player && this.state.player.carrying);
             const doneRequests = this.state.completedRequestIds.size;
             if (
+              !this.state.levelCompleted &&
               floorBooks === 0 &&
               !carrying &&
               doneRequests >= (this.state.targetRequests || 3)
             ) {
+              this.state.levelCompleted = true;
+              if (!this.state.levelBonusAwarded) {
+                this.state.levelBonusAwarded = true;
+                this.state.score += 50;
+              }
               this.state.scene = "level_complete";
               this.audio.play("level_complete");
             }
@@ -1210,14 +1221,17 @@
           }
 
           if (this.state.scene === "level_complete") {
-            const playAgainClicked =
-              p.clicked && this.input.isPointInRect(p.x, p.y, this.resumeButton);
-            const titleClicked =
-              p.clicked && this.input.isPointInRect(p.x, p.y, this.titleButton);
+            const nextClicked =
+              p.clicked && this.input.isPointInRect(p.x, p.y, this.nextLevelButton);
+            const restartClicked =
+              p.clicked && this.input.isPointInRect(p.x, p.y, this.restartButton);
 
-            if (playAgainClicked || this.input.wasKeyPressed("Enter")) {
+            if (nextClicked || this.input.wasKeyPressed("Enter")) {
+              this.state.levelNotice = "Level 2 coming in the next phase — replaying Level 1!";
+              this.audio.play("ui_start");
+            } else if (restartClicked || this.input.wasKeyPressed("KeyR")) {
               this.startNewGame();
-            } else if (titleClicked || this.input.wasKeyPressed("Escape")) {
+            } else if (this.input.wasKeyPressed("Escape")) {
               this.state.scene = "title";
             }
             return;
@@ -2019,47 +2033,83 @@
           const H = CONFIG.LOGICAL_HEIGHT;
           const C = CONFIG.COLORS;
 
-          ctx.fillStyle = "rgba(20, 12, 8, 0.68)";
+          ctx.fillStyle = "rgba(20, 12, 8, 0.72)";
           ctx.fillRect(0, 0, W, H);
 
-          const panel = { x: 260, y: 150, w: 440, h: 300 };
+          const panel = { x: 240, y: 120, w: 480, h: 360 };
           ctx.save();
-          drawRoundedRect(ctx, panel.x, panel.y, panel.w, panel.h, 14);
+          drawRoundedRect(ctx, panel.x, panel.y, panel.w, panel.h, 16);
           ctx.fillStyle = "rgba(42, 29, 21, 0.96)";
           ctx.fill();
           ctx.lineWidth = 3;
           ctx.strokeStyle = C.gold;
           ctx.stroke();
 
+          drawRoundedRect(ctx, panel.x + 10, panel.y + 10, panel.w - 20, panel.h - 20, 10);
+          ctx.lineWidth = 1;
+          ctx.strokeStyle = "rgba(240, 203, 120, 0.4)";
+          ctx.stroke();
+
           ctx.fillStyle = C.goldBright;
-          ctx.font = "bold 30px Georgia, serif";
+          ctx.font = "bold 32px Georgia, serif";
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
-          ctx.fillText("LEVEL 1 COMPLETE!", W / 2, 200);
+          ctx.fillText("LEVEL 1 COMPLETE!", W / 2, 170);
 
           ctx.fillStyle = C.cream;
           ctx.font = "italic 16px Georgia, serif";
-          ctx.fillText("Library Basics", W / 2, 232);
+          ctx.fillText("Library Basics  •  All Tasks Finished", W / 2, 202);
 
-          ctx.font = "15px Georgia, serif";
-          ctx.fillText(
-            `Score: ${this.state.score}   •   Requests Done: ${this.state.completedRequestIds.size}/${this.state.targetRequests}`,
-            W / 2,
-            266
-          );
+          // Summary stats box
+          const box = { x: 284, y: 224, w: 392, h: 122 };
+          drawRoundedRect(ctx, box.x, box.y, box.w, box.h, 10);
+          ctx.fillStyle = "rgba(26, 17, 12, 0.78)";
+          ctx.fill();
+          ctx.lineWidth = 1.2;
+          ctx.strokeStyle = "rgba(212, 168, 79, 0.35)";
+          ctx.stroke();
 
-          const hoverPlay = this.input.isPointInRect(
+          const totalBooks = (this.state.books || []).length;
+          const doneReq = this.state.completedRequestIds ? this.state.completedRequestIds.size : 0;
+          const targetReq = this.state.targetRequests || 3;
+          const secs = Math.floor(this.state.sessionTime || 0);
+          const mm = String(Math.floor(secs / 60)).padStart(2, "0");
+          const ss = String(secs % 60).padStart(2, "0");
+
+          ctx.font = "bold 19px Georgia, serif";
+          ctx.fillStyle = C.goldBright;
+          ctx.fillText(`FINAL SCORE: ${this.state.score}  (+50 Bonus)`, W / 2, box.y + 28);
+
+          ctx.font = "14.5px Georgia, serif";
+          ctx.fillStyle = C.cream;
+          ctx.fillText(`✓ Books Arranged: ${totalBooks} / ${totalBooks}`, W / 2, box.y + 60);
+          ctx.fillText(`✓ Visitor Requests: ${doneReq} / ${targetReq}`, W / 2, box.y + 84);
+          ctx.fillText(`Time Elapsed: ${mm}:${ss}`, W / 2, box.y + 106);
+
+          // Action buttons: NEXT LEVEL & RESTART
+          const hoverNext = this.input.isPointInRect(
             this.input.pointer.x,
             this.input.pointer.y,
-            this.resumeButton
+            this.nextLevelButton
           );
-          const hoverTitle = this.input.isPointInRect(
+          const hoverRestart = this.input.isPointInRect(
             this.input.pointer.x,
             this.input.pointer.y,
-            this.titleButton
+            this.restartButton
           );
-          drawButton(ctx, this.resumeButton, "PLAY AGAIN", hoverPlay);
-          drawButton(ctx, this.titleButton, "TITLE SCREEN", hoverTitle);
+          drawButton(ctx, this.nextLevelButton, "NEXT LEVEL", hoverNext);
+          drawButton(ctx, this.restartButton, "RESTART", hoverRestart);
+
+          // Optional notice if Next Level is clicked before Phase 16
+          if (this.state.levelNotice) {
+            ctx.fillStyle = "#f0cb78";
+            ctx.font = "italic 12.5px Georgia, serif";
+            ctx.fillText(this.state.levelNotice, W / 2, 438);
+          } else {
+            ctx.fillStyle = "rgba(250, 244, 230, 0.6)";
+            ctx.font = "12px Georgia, serif";
+            ctx.fillText("R: Restart  •  ESC: Title Screen", W / 2, 438);
+          }
           ctx.restore();
         }
 
