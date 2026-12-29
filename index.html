@@ -1133,6 +1133,7 @@
           this.state.targetRequests = isLevel2 ? 5 : 3;
           this.state.timeLimit = isLevel2 ? 180 : null;
           this.state.timeRemaining = isLevel2 ? 180 : null;
+          this.state.lowTimeWarned = false;
           this.state.levelCompleted = false;
           this.state.levelBonusAwarded = false;
           this.state.levelNotice = "";
@@ -1323,6 +1324,17 @@
             this.state.sessionTime += dt;
             if (typeof this.state.timeRemaining === "number") {
               this.state.timeRemaining = Math.max(0, this.state.timeRemaining - dt);
+              if (this.state.timeRemaining <= 30 && !this.state.lowTimeWarned) {
+                this.state.lowTimeWarned = true;
+                this.showFeedback(
+                  "⚠ 30 Seconds Remaining!",
+                  "#f27d6b",
+                  CONFIG.LOGICAL_WIDTH / 2,
+                  106,
+                  2.4
+                );
+                this.audio.play("warning_low_time");
+              }
               if (this.state.timeRemaining <= 0) {
                 this.state.scene = "time_up";
                 this.audio.play("time_up");
@@ -2193,10 +2205,72 @@
             this.renderPauseOverlay(ctx);
           } else if (this.state.scene === "level_complete") {
             this.renderer.drawRoom(ctx, this.state, true);
+            this.drawMovingObstacles(ctx);
             this.drawVisitors(ctx, this.state.player);
             this.drawPlayer(ctx, this.state.player);
             this.renderLevelCompleteOverlay(ctx);
+          } else if (this.state.scene === "time_up") {
+            this.renderer.drawRoom(ctx, this.state, true);
+            this.drawMovingObstacles(ctx);
+            this.drawBooks(ctx, this.state.books, this.state.player);
+            this.drawVisitors(ctx, this.state.player);
+            this.drawPlayer(ctx, this.state.player);
+            this.renderTimeUpOverlay(ctx);
           }
+        }
+
+        renderTimeUpOverlay(ctx) {
+          const W = CONFIG.LOGICAL_WIDTH;
+          const H = CONFIG.LOGICAL_HEIGHT;
+          const C = CONFIG.COLORS;
+
+          ctx.fillStyle = "rgba(20, 10, 8, 0.76)";
+          ctx.fillRect(0, 0, W, H);
+
+          const panel = { x: 260, y: 150, w: 440, h: 300 };
+          ctx.save();
+          drawRoundedRect(ctx, panel.x, panel.y, panel.w, panel.h, 14);
+          ctx.fillStyle = "rgba(42, 24, 20, 0.96)";
+          ctx.fill();
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = "#d96b59";
+          ctx.stroke();
+
+          ctx.fillStyle = "#f27d6b";
+          ctx.font = "bold 34px Georgia, serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText("TIME'S UP!", W / 2, 202);
+
+          const totalBooks = (this.state.books || []).length;
+          const pendingBooks = (this.state.books || []).filter((b) => b.status === "floor").length;
+          const arrangedBooks = Math.max(0, totalBooks - pendingBooks - (this.state.player && this.state.player.carrying ? 1 : 0));
+          const doneReq = this.state.completedRequestIds ? this.state.completedRequestIds.size : 0;
+
+          ctx.fillStyle = C.cream;
+          ctx.font = "15px Georgia, serif";
+          ctx.fillText(`Score: ${this.state.score}`, W / 2, 238);
+          ctx.font = "13.5px Georgia, serif";
+          ctx.fillStyle = "rgba(250, 244, 230, 0.85)";
+          ctx.fillText(
+            `Books: ${arrangedBooks}/${totalBooks}   •   Requests: ${doneReq}/${this.state.targetRequests || 5}`,
+            W / 2,
+            262
+          );
+
+          const hoverRetry = this.input.isPointInRect(
+            this.input.pointer.x,
+            this.input.pointer.y,
+            this.resumeButton
+          );
+          const hoverTitle = this.input.isPointInRect(
+            this.input.pointer.x,
+            this.input.pointer.y,
+            this.titleButton
+          );
+          drawButton(ctx, this.resumeButton, "RETRY LEVEL", hoverRetry);
+          drawButton(ctx, this.titleButton, "TITLE SCREEN", hoverTitle);
+          ctx.restore();
         }
 
         renderLevelCompleteOverlay(ctx) {
