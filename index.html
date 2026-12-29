@@ -340,6 +340,30 @@
           this.reception = { x: 356, y: 366, w: 248, h: 60 };
         }
 
+        getColliders() {
+          const z = this.zones.storage;
+          const wallT = 6;
+          return [
+            // Bookshelves
+            ...this.shelfSlots.map((s) => ({ x: s.x, y: s.y, w: s.w, h: s.h })),
+            // Reception counter
+            { ...this.reception },
+            // Reading tables
+            ...this.tables.map((t) => ({ x: t.x, y: t.y, w: t.w, h: t.h })),
+            // Storage room walls (with open doorway on left between y+44 and y+118)
+            { x: z.x, y: z.y - wallT / 2, w: z.w, h: wallT }, // top wall
+            { x: z.x + z.w - wallT / 2, y: z.y, w: wallT, h: z.h }, // right wall
+            { x: z.x, y: z.y + z.h - wallT / 2, w: z.w, h: wallT }, // bottom wall
+            { x: z.x - wallT / 2, y: z.y, w: wallT, h: 44 }, // upper left wall stub
+            { x: z.x - wallT / 2, y: z.y + 118, w: wallT, h: z.h - 118 }, // lower left wall
+            // Storage crates & reserve shelf
+            { x: z.x + 124, y: z.y + 44, w: 72, h: 48 },
+            { x: z.x + 124, y: z.y + 104, w: 72, h: 48 },
+            { x: z.x + 34, y: z.y + 136, w: 58, h: 48 },
+            { x: z.x + 108, y: z.y + 168, w: 92, h: 22 },
+          ];
+        }
+
         drawRoom(ctx, state, showHud = true) {
           const W = CONFIG.LOGICAL_WIDTH;
           const H = CONFIG.LOGICAL_HEIGHT;
@@ -1106,6 +1130,54 @@
           };
           player.x = Math.max(bounds.minX, Math.min(bounds.maxX, player.x));
           player.y = Math.max(bounds.minY, Math.min(bounds.maxY, player.y));
+
+          // Resolve collisions against solid furniture, shelves, counter, and storage walls
+          const colliders = this.renderer.getColliders();
+          for (let pass = 0; pass < 2; pass++) {
+            for (const rect of colliders) {
+              this.resolveCircleRectCollision(player, rect);
+            }
+            // Re-clamp to room walls after resolving object collisions
+            player.x = Math.max(bounds.minX, Math.min(bounds.maxX, player.x));
+            player.y = Math.max(bounds.minY, Math.min(bounds.maxY, player.y));
+          }
+        }
+
+        resolveCircleRectCollision(circle, rect) {
+          const closestX = Math.max(rect.x, Math.min(circle.x, rect.x + rect.w));
+          const closestY = Math.max(rect.y, Math.min(circle.y, rect.y + rect.h));
+
+          const dx = circle.x - closestX;
+          const dy = circle.y - closestY;
+          const distSq = dx * dx + dy * dy;
+
+          if (distSq >= circle.radius * circle.radius) {
+            return;
+          }
+
+          if (distSq > 0.0001) {
+            const dist = Math.sqrt(distSq);
+            const overlap = circle.radius - dist;
+            circle.x += (dx / dist) * overlap;
+            circle.y += (dy / dist) * overlap;
+          } else {
+            // Center is inside rect: push out along the shallowest axis
+            const leftPen = circle.x - rect.x;
+            const rightPen = rect.x + rect.w - circle.x;
+            const topPen = circle.y - rect.y;
+            const bottomPen = rect.y + rect.h - circle.y;
+            const minPen = Math.min(leftPen, rightPen, topPen, bottomPen);
+
+            if (minPen === leftPen) {
+              circle.x = rect.x - circle.radius;
+            } else if (minPen === rightPen) {
+              circle.x = rect.x + rect.w + circle.radius;
+            } else if (minPen === topPen) {
+              circle.y = rect.y - circle.radius;
+            } else {
+              circle.y = rect.y + rect.h + circle.radius;
+            }
+          }
         }
 
         drawPlayer(ctx, player) {
