@@ -955,23 +955,70 @@
           ctx.fillStyle = C.gold;
           ctx.fillRect(0, 56, W, 2);
 
-          ctx.font = "bold 18px Georgia, serif";
+          ctx.font = "bold 16px Georgia, serif";
           ctx.fillStyle = C.goldBright;
           ctx.textAlign = "left";
           ctx.textBaseline = "middle";
-          ctx.fillText(CONFIG.TITLE, 24, 29);
+          ctx.fillText(CONFIG.TITLE, 18, 29);
 
-          ctx.font = "15px Georgia, serif";
+          ctx.font = "13.5px Georgia, serif";
           ctx.fillStyle = C.cream;
-          ctx.textAlign = "center";
-          ctx.fillText(`DAY ${state.day}`, W / 2 - 120, 29);
-          ctx.fillText(`SCORE: ${state.score}`, W / 2 + 20, 29);
-          ctx.fillText(`REPUTATION: ${state.reputation}%`, W / 2 + 190, 29);
+          ctx.fillText(`DAY ${state.day}`, 212, 29);
+          ctx.fillText(`SCORE: ${state.score}`, 276, 29);
+          ctx.fillText(`REP: ${state.reputation}%`, 376, 29);
+
+          // Pending visitor requests chips in HUD
+          const pending = (state.requests || []).filter((r) => r.status === "pending");
+          const carryingCat = state.player && state.player.carrying ? state.player.carrying.category : null;
+
+          ctx.font = "bold 10.5px Georgia, serif";
+          ctx.fillStyle = "rgba(250, 244, 230, 0.72)";
+          ctx.textAlign = "left";
+          ctx.fillText("REQUESTS:", 462, 29);
+
+          let rx = 518;
+          if (pending.length === 0) {
+            ctx.font = "italic 11px Georgia, serif";
+            ctx.fillStyle = "rgba(250, 244, 230, 0.55)";
+            ctx.fillText("None", rx, 29);
+          } else {
+            for (const req of pending.slice(0, 3)) {
+              const matches = carryingCat === req.category;
+              const chipW = 96;
+              const chipH = 24;
+              const chipY = 17;
+
+              drawRoundedRect(ctx, rx, chipY, chipW, chipH, 12);
+              ctx.fillStyle = matches ? "rgba(79, 122, 90, 0.9)" : "rgba(26, 18, 13, 0.85)";
+              ctx.fill();
+              ctx.lineWidth = matches ? 2 : 1.3;
+              ctx.strokeStyle = matches ? C.goldBright : req.color;
+              ctx.stroke();
+
+              // Color dot
+              ctx.fillStyle = req.color;
+              ctx.beginPath();
+              ctx.arc(rx + 11, chipY + chipH / 2, 4.2, 0, Math.PI * 2);
+              ctx.fill();
+
+              // Request ID + short category
+              ctx.fillStyle = C.cream;
+              ctx.font = "bold 9px Georgia, serif";
+              ctx.textAlign = "left";
+              ctx.fillText(
+                `${req.requestId} ${req.categoryLabel.slice(0, 4)}`,
+                rx + 19,
+                chipY + chipH / 2 + 0.5
+              );
+
+              rx += chipW + 6;
+            }
+          }
 
           ctx.textAlign = "right";
-          ctx.font = "13px Georgia, serif";
-          ctx.fillStyle = "rgba(250, 244, 230, 0.72)";
-          ctx.fillText("P: Pause  |  ESC: Title", W - 24, 29);
+          ctx.font = "11px Georgia, serif";
+          ctx.fillStyle = "rgba(250, 244, 230, 0.65)";
+          ctx.fillText("P: Pause  |  ESC: Title", W - 14, 29);
         }
       }
 
@@ -1029,6 +1076,9 @@
           }));
           this.state.books = createInitialBooks();
           this.state.feedback = [];
+          this.state.nextRequestId = 1;
+          this.state.requests = [];
+          this.state.completedRequestIds = new Set();
           this.state.visitors = [
             this.createVisitor(0),
             this.createVisitor(1),
@@ -1437,10 +1487,25 @@
           const cats = CONFIG.CATEGORIES;
           const cat = cats[Math.floor(Math.random() * cats.length)];
           const pos = slots[slotIndex % slots.length];
-          const idNum = Math.floor(100 + Math.random() * 900);
+          const reqSeq = this.state.nextRequestId || 1;
+          this.state.nextRequestId = reqSeq + 1;
+          const requestId = `REQ-${String(reqSeq).padStart(3, "0")}`;
+          const visitorId = `visitor-${slotIndex}-${reqSeq}`;
+
+          const request = {
+            requestId,
+            visitorId,
+            category: cat.key,
+            categoryLabel: cat.label,
+            color: cat.color,
+            status: "pending", // "pending" | "completed"
+          };
+          if (!this.state.requests) this.state.requests = [];
+          this.state.requests.push(request);
 
           return {
-            id: `visitor-${slotIndex}-${idNum}`,
+            id: visitorId,
+            requestId,
             slot: slotIndex,
             x: pos.x,
             y: pos.y,
@@ -1617,6 +1682,20 @@
             if (visitor) {
               const book = player.carrying;
               if (book.category === visitor.requestedCategory) {
+                const req = (this.state.requests || []).find(
+                  (r) => r.requestId === visitor.requestId
+                );
+                if (
+                  !req ||
+                  req.status !== "pending" ||
+                  this.state.completedRequestIds.has(req.requestId)
+                ) {
+                  this.showFeedback("Request already completed!", "#f2cf7e", visitor.x, visitor.y - 26, 1.3);
+                  return;
+                }
+
+                req.status = "completed";
+                this.state.completedRequestIds.add(req.requestId);
                 book.status = "shelved";
                 visitor.status = "served";
                 this.state.visitors = this.state.visitors.filter((v) => v.id !== visitor.id);
@@ -1624,7 +1703,13 @@
                 player.animState = player.moving ? "walking" : "idle";
                 this.state.score += 25;
                 this.state.patronsServed += 1;
-                this.showFeedback(`+25! Delivered ${book.categoryLabel}`, "#7be098", visitor.x, visitor.y - 26, 1.6);
+                this.showFeedback(
+                  `+25! ${req.requestId} Completed`,
+                  "#7be098",
+                  visitor.x,
+                  visitor.y - 26,
+                  1.6
+                );
                 this.audio.play("visitor_served");
               } else {
                 this.showFeedback(
