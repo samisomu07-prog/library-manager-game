@@ -1,0 +1,742 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Library Manager</title>
+  <style>
+    :root {
+      --bg-outer: #1d1612;
+      --bg-outer-accent: #2c211b;
+      --frame-border: #5c402d;
+      --frame-gold: #c9a25e;
+      --text-light: #f6efe2;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background:
+        radial-gradient(circle at 50% 40%, var(--bg-outer-accent) 0%, var(--bg-outer) 75%);
+      color: var(--text-light);
+      font-family: Georgia, "Times New Roman", serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+
+    #game-shell {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      height: 100%;
+      padding: 12px;
+    }
+
+    #game-frame {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 10px;
+      padding: 6px;
+      background: linear-gradient(145deg, #4b3324, #2b1d14);
+      box-shadow:
+        0 20px 50px rgba(0, 0, 0, 0.65),
+        inset 0 1px 0 rgba(255, 232, 185, 0.25);
+      border: 2px solid var(--frame-border);
+    }
+
+    #game-canvas {
+      display: block;
+      border-radius: 6px;
+      background: #2f231c;
+      outline: 1px solid rgba(201, 162, 94, 0.35);
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div id="game-shell">
+    <div id="game-frame">
+      <canvas id="game-canvas" width="960" height="600" aria-label="Library Manager Game"></canvas>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      "use strict";
+
+      /* ======================================================================
+       * 1. CONFIGURATION & PALETTE
+       * ==================================================================== */
+      const CONFIG = {
+        TITLE: "LIBRARY MANAGER",
+        SUBTITLE: "Organize shelves. Help patrons. Keep the quiet.",
+        LOGICAL_WIDTH: 960,
+        LOGICAL_HEIGHT: 600,
+        MAX_DT: 0.05,
+        COLORS: {
+          woodDark: "#2d1f17",
+          woodMid: "#4a3325",
+          woodLight: "#6f4d36",
+          floorBase: "#7a583d",
+          floorPlankAlt: "#725138",
+          wallUpper: "#e9dec9",
+          wallLower: "#d4c3a4",
+          wainscot: "#4d3527",
+          gold: "#d4a84f",
+          goldBright: "#f0cb78",
+          cream: "#faf4e6",
+          ink: "#261b14",
+          mutedInk: "#5e493a",
+          hudBg: "rgba(38, 26, 19, 0.9)",
+          accentGreen: "#4f7a5a",
+          accentRed: "#9b423a",
+          bookColors: ["#8e3b35", "#355c7d", "#4f7a5a", "#b07d3b", "#6c4f77", "#3b6e6c"],
+        },
+      };
+
+      /* ======================================================================
+       * 2. CANVAS & RESPONSIVE SCALER
+       * ==================================================================== */
+      class CanvasManager {
+        constructor(canvas, logicalWidth, logicalHeight) {
+          this.canvas = canvas;
+          this.ctx = canvas.getContext("2d");
+          this.logicalWidth = logicalWidth;
+          this.logicalHeight = logicalHeight;
+          this.displayWidth = logicalWidth;
+          this.displayHeight = logicalHeight;
+          this.scale = 1;
+          this.dpr = 1;
+
+          this.handleResize = this.handleResize.bind(this);
+          window.addEventListener("resize", this.handleResize);
+          this.handleResize();
+        }
+
+        handleResize() {
+          const padding = 40; // accounts for shell padding + frame border
+          const availW = Math.max(320, window.innerWidth - padding);
+          const availH = Math.max(200, window.innerHeight - padding);
+          const aspect = this.logicalWidth / this.logicalHeight;
+
+          if (availW / availH > aspect) {
+            this.displayHeight = availH;
+            this.displayWidth = Math.floor(availH * aspect);
+          } else {
+            this.displayWidth = availW;
+            this.displayHeight = Math.floor(availW / aspect);
+          }
+
+          this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+          this.canvas.style.width = `${this.displayWidth}px`;
+          this.canvas.style.height = `${this.displayHeight}px`;
+          this.canvas.width = Math.round(this.displayWidth * this.dpr);
+          this.canvas.height = Math.round(this.displayHeight * this.dpr);
+          this.scale = this.displayWidth / this.logicalWidth;
+        }
+
+        beginFrame() {
+          const ctx = this.ctx;
+          ctx.setTransform(this.dpr * this.scale, 0, 0, this.dpr * this.scale, 0, 0);
+          ctx.clearRect(0, 0, this.logicalWidth, this.logicalHeight);
+        }
+
+        clientToLogical(clientX, clientY) {
+          const rect = this.canvas.getBoundingClientRect();
+          const x = ((clientX - rect.left) / rect.width) * this.logicalWidth;
+          const y = ((clientY - rect.top) / rect.height) * this.logicalHeight;
+          return { x, y };
+        }
+      }
+
+      /* ======================================================================
+       * 3. INPUT MANAGER
+       * ==================================================================== */
+      class InputManager {
+        constructor(canvasManager) {
+          this.canvasManager = canvasManager;
+          this.pointer = { x: 0, y: 0, down: false, clicked: false };
+          this.keys = new Set();
+          this.justPressedKeys = new Set();
+
+          const canvas = canvasManager.canvas;
+          canvas.addEventListener("pointermove", (e) => {
+            const pt = this.canvasManager.clientToLogical(e.clientX, e.clientY);
+            this.pointer.x = pt.x;
+            this.pointer.y = pt.y;
+          });
+          canvas.addEventListener("pointerdown", (e) => {
+            const pt = this.canvasManager.clientToLogical(e.clientX, e.clientY);
+            this.pointer.x = pt.x;
+            this.pointer.y = pt.y;
+            this.pointer.down = true;
+            this.pointer.clicked = true;
+          });
+          window.addEventListener("pointerup", () => {
+            this.pointer.down = false;
+          });
+          window.addEventListener("keydown", (e) => {
+            if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) {
+              e.preventDefault();
+            }
+            if (!this.keys.has(e.code)) {
+              this.justPressedKeys.add(e.code);
+            }
+            this.keys.add(e.code);
+          });
+          window.addEventListener("keyup", (e) => {
+            this.keys.delete(e.code);
+          });
+        }
+
+        isKeyDown(code) {
+          return this.keys.has(code);
+        }
+
+        wasKeyPressed(code) {
+          return this.justPressedKeys.has(code);
+        }
+
+        isPointInRect(px, py, rect) {
+          return (
+            px >= rect.x &&
+            px <= rect.x + rect.w &&
+            py >= rect.y &&
+            py <= rect.y + rect.h
+          );
+        }
+
+        endFrame() {
+          this.pointer.clicked = false;
+          this.justPressedKeys.clear();
+        }
+      }
+
+      /* ======================================================================
+       * 4. AUDIO MANAGER (Placeholder for future phases)
+       * ==================================================================== */
+      class AudioManager {
+        constructor() {
+          this.enabled = true;
+        }
+        play(/* name */) {
+          // Web Audio SFX hooks will be added in a later phase.
+        }
+      }
+
+      /* ======================================================================
+       * 5. GAME STATE
+       * ==================================================================== */
+      function createInitialState() {
+        return {
+          scene: "title", // "title" | "playing" | "paused"
+          time: 0,
+          day: 1,
+          score: 0,
+          booksShelved: 0,
+          patronsServed: 0,
+          reputation: 100,
+          // Entity containers for future phases
+          player: null,
+          books: [],
+          shelves: [],
+          patrons: [],
+          particles: [],
+        };
+      }
+
+      /* ======================================================================
+       * 6. DRAWING HELPERS
+       * ==================================================================== */
+      function drawRoundedRect(ctx, x, y, w, h, r) {
+        const radius = Math.min(r, w / 2, h / 2);
+        ctx.beginPath();
+        ctx.moveTo(x + radius, y);
+        ctx.arcTo(x + w, y, x + w, y + h, radius);
+        ctx.arcTo(x + w, y + h, x, y + h, radius);
+        ctx.arcTo(x, y + h, x, y, radius);
+        ctx.arcTo(x, y, x + w, y, radius);
+        ctx.closePath();
+      }
+
+      function drawButton(ctx, rect, label, hovered, active = false) {
+        ctx.save();
+        drawRoundedRect(ctx, rect.x, rect.y, rect.w, rect.h, 8);
+        ctx.fillStyle = hovered ? CONFIG.COLORS.goldBright : CONFIG.COLORS.gold;
+        ctx.fill();
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = active ? CONFIG.COLORS.cream : CONFIG.COLORS.woodDark;
+        ctx.stroke();
+
+        ctx.fillStyle = CONFIG.COLORS.woodDark;
+        ctx.font = "bold 20px Georgia, serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(label, rect.x + rect.w / 2, rect.y + rect.h / 2 + 1);
+        ctx.restore();
+      }
+
+      /* ======================================================================
+       * 7. LIBRARY BACKGROUND RENDERER (Static Room Preview)
+       * ==================================================================== */
+      class LibraryRenderer {
+        constructor() {
+          this.shelfSlots = [
+            { x: 64, y: 112, w: 180, h: 170, label: "HISTORY" },
+            { x: 274, y: 112, w: 180, h: 170, label: "SCIENCE" },
+            { x: 506, y: 112, w: 180, h: 170, label: "FICTION" },
+            { x: 716, y: 112, w: 180, h: 170, label: "ARTS" },
+          ];
+        }
+
+        drawRoom(ctx, state, showHud = true) {
+          const W = CONFIG.LOGICAL_WIDTH;
+          const H = CONFIG.LOGICAL_HEIGHT;
+          const C = CONFIG.COLORS;
+
+          // Wall gradient
+          const wallGrad = ctx.createLinearGradient(0, 0, 0, 290);
+          wallGrad.addColorStop(0, C.wallUpper);
+          wallGrad.addColorStop(1, C.wallLower);
+          ctx.fillStyle = wallGrad;
+          ctx.fillRect(0, 0, W, 290);
+
+          // Wainscoting
+          ctx.fillStyle = C.wainscot;
+          ctx.fillRect(0, 260, W, 30);
+          ctx.fillStyle = C.gold;
+          ctx.fillRect(0, 258, W, 3);
+
+          // Wooden plank floor
+          const plankH = 26;
+          for (let y = 290; y < H; y += plankH) {
+            ctx.fillStyle = ((y / plankH) | 0) % 2 === 0 ? C.floorBase : C.floorPlankAlt;
+            ctx.fillRect(0, y, W, plankH);
+            ctx.strokeStyle = "rgba(45, 31, 23, 0.28)";
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(0, y);
+            ctx.lineTo(W, y);
+            ctx.stroke();
+          }
+
+          // Subtle rug in the center
+          ctx.save();
+          drawRoundedRect(ctx, 290, 338, 380, 180, 10);
+          ctx.fillStyle = "#6b302b";
+          ctx.fill();
+          ctx.lineWidth = 4;
+          ctx.strokeStyle = "#c9a25e";
+          ctx.stroke();
+          drawRoundedRect(ctx, 306, 354, 348, 148, 6);
+          ctx.lineWidth = 1.5;
+          ctx.strokeStyle = "rgba(250, 244, 230, 0.45)";
+          ctx.stroke();
+          ctx.restore();
+
+          // Bookshelves
+          this.shelfSlots.forEach((shelf, sIdx) => {
+            this.drawBookshelf(ctx, shelf, sIdx);
+          });
+
+          // Librarian front desk
+          this.drawDesk(ctx, 360, 442, 240, 74);
+
+          // Warm overhead lamp glow
+          const glow = ctx.createRadialGradient(W / 2, 160, 40, W / 2, 220, 480);
+          glow.addColorStop(0, "rgba(255, 232, 175, 0.16)");
+          glow.addColorStop(1, "rgba(255, 232, 175, 0)");
+          ctx.fillStyle = glow;
+          ctx.fillRect(0, 0, W, H);
+
+          // Soft vignette
+          const vig = ctx.createRadialGradient(W / 2, H / 2, 240, W / 2, H / 2, 620);
+          vig.addColorStop(0, "rgba(0, 0, 0, 0)");
+          vig.addColorStop(1, "rgba(20, 12, 8, 0.35)");
+          ctx.fillStyle = vig;
+          ctx.fillRect(0, 0, W, H);
+
+          if (showHud) {
+            this.drawHud(ctx, state);
+          }
+        }
+
+        drawBookshelf(ctx, shelf, seedOffset) {
+          const C = CONFIG.COLORS;
+          const { x, y, w, h, label } = shelf;
+
+          // Shadow
+          ctx.fillStyle = "rgba(20, 12, 8, 0.25)";
+          ctx.fillRect(x + 6, y + 6, w, h);
+
+          // Outer frame
+          ctx.fillStyle = C.woodDark;
+          ctx.fillRect(x, y, w, h);
+
+          // Inner backing
+          ctx.fillStyle = "#22160f";
+          ctx.fillRect(x + 8, y + 26, w - 16, h - 34);
+
+          // Category plaque
+          ctx.fillStyle = C.gold;
+          ctx.fillRect(x + 36, y + 6, w - 72, 16);
+          ctx.fillStyle = C.woodDark;
+          ctx.font = "bold 10px Georgia, serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(label, x + w / 2, y + 14.5);
+
+          // 3 shelf rows of decorative books
+          const rows = 3;
+          const innerH = h - 36;
+          const rowH = innerH / rows;
+
+          for (let r = 0; r < rows; r++) {
+            const shelfY = y + 26 + (r + 1) * rowH;
+            ctx.fillStyle = C.woodMid;
+            ctx.fillRect(x + 6, shelfY - 4, w - 12, 6);
+
+            let bx = x + 12;
+            let i = 0;
+            while (bx < x + w - 22) {
+              const hash = (seedOffset * 31 + r * 17 + i * 13) % 100;
+              const bw = 10 + (hash % 6);
+              const bh = rowH - 12 - (hash % 7);
+              const color = C.bookColors[(hash + r + seedOffset) % C.bookColors.length];
+
+              ctx.fillStyle = color;
+              ctx.fillRect(bx, shelfY - 4 - bh, bw, bh);
+
+              // Subtle spine highlight
+              ctx.fillStyle = "rgba(255, 240, 210, 0.2)";
+              ctx.fillRect(bx + 2, shelfY - 4 - bh + 5, bw - 4, 2);
+
+              bx += bw + 2;
+              i++;
+            }
+          }
+        }
+
+        drawDesk(ctx, x, y, w, h) {
+          const C = CONFIG.COLORS;
+
+          // Shadow
+          ctx.fillStyle = "rgba(20, 12, 8, 0.35)";
+          drawRoundedRect(ctx, x + 6, y + 10, w, h, 8);
+          ctx.fill();
+
+          // Desk front
+          ctx.fillStyle = C.woodMid;
+          drawRoundedRect(ctx, x, y + 16, w, h - 16, 6);
+          ctx.fill();
+          ctx.strokeStyle = C.woodDark;
+          ctx.lineWidth = 2;
+          ctx.stroke();
+
+          // Desk top
+          ctx.fillStyle = C.woodLight;
+          drawRoundedRect(ctx, x - 6, y, w + 12, 24, 6);
+          ctx.fill();
+          ctx.strokeStyle = C.woodDark;
+          ctx.stroke();
+
+          // Desk bell
+          ctx.fillStyle = C.gold;
+          ctx.beginPath();
+          ctx.arc(x + 36, y + 10, 8, Math.PI, 0);
+          ctx.fill();
+          ctx.fillStyle = C.woodDark;
+          ctx.fillRect(x + 26, y + 10, 20, 3);
+
+          // Open ledger
+          ctx.fillStyle = C.cream;
+          ctx.fillRect(x + w / 2 - 22, y + 4, 44, 14);
+          ctx.strokeStyle = C.mutedInk;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(x + w / 2, y + 4);
+          ctx.lineTo(x + w / 2, y + 18);
+          ctx.stroke();
+        }
+
+        drawHud(ctx, state) {
+          const W = CONFIG.LOGICAL_WIDTH;
+          const C = CONFIG.COLORS;
+
+          // Top bar
+          ctx.fillStyle = C.hudBg;
+          ctx.fillRect(0, 0, W, 56);
+          ctx.fillStyle = C.gold;
+          ctx.fillRect(0, 56, W, 2);
+
+          ctx.font = "bold 18px Georgia, serif";
+          ctx.fillStyle = C.goldBright;
+          ctx.textAlign = "left";
+          ctx.textBaseline = "middle";
+          ctx.fillText(CONFIG.TITLE, 24, 29);
+
+          ctx.font = "15px Georgia, serif";
+          ctx.fillStyle = C.cream;
+          ctx.textAlign = "center";
+          ctx.fillText(`DAY ${state.day}`, W / 2 - 120, 29);
+          ctx.fillText(`SCORE: ${state.score}`, W / 2 + 20, 29);
+          ctx.fillText(`REPUTATION: ${state.reputation}%`, W / 2 + 190, 29);
+
+          ctx.textAlign = "right";
+          ctx.font = "13px Georgia, serif";
+          ctx.fillStyle = "rgba(250, 244, 230, 0.72)";
+          ctx.fillText("P: Pause  |  ESC: Title", W - 24, 29);
+        }
+      }
+
+      /* ======================================================================
+       * 8. MAIN GAME ENGINE
+       * ==================================================================== */
+      class LibraryManagerGame {
+        constructor(canvas) {
+          this.canvasManager = new CanvasManager(
+            canvas,
+            CONFIG.LOGICAL_WIDTH,
+            CONFIG.LOGICAL_HEIGHT
+          );
+          this.input = new InputManager(this.canvasManager);
+          this.audio = new AudioManager();
+          this.renderer = new LibraryRenderer();
+          this.state = createInitialState();
+
+          this.lastTimestamp = 0;
+          this.rafId = null;
+
+          // UI button bounds (logical 960x600 coordinates)
+          this.startButton = { x: 370, y: 332, w: 220, h: 56 };
+          this.resumeButton = { x: 370, y: 290, w: 220, h: 52 };
+          this.titleButton = { x: 370, y: 356, w: 220, h: 52 };
+
+          this.loop = this.loop.bind(this);
+        }
+
+        start() {
+          this.lastTimestamp = performance.now();
+          this.rafId = requestAnimationFrame(this.loop);
+        }
+
+        loop(timestamp) {
+          const rawDt = (timestamp - this.lastTimestamp) / 1000;
+          this.lastTimestamp = timestamp;
+          const dt = Math.min(Math.max(rawDt, 0), CONFIG.MAX_DT);
+
+          this.update(dt);
+          this.render();
+          this.input.endFrame();
+
+          this.rafId = requestAnimationFrame(this.loop);
+        }
+
+        update(dt) {
+          this.state.time += dt;
+
+          const p = this.input.pointer;
+
+          if (this.state.scene === "title") {
+            const startClicked =
+              p.clicked && this.input.isPointInRect(p.x, p.y, this.startButton);
+            const enterPressed =
+              this.input.wasKeyPressed("Enter") || this.input.wasKeyPressed("Space");
+
+            if (startClicked || enterPressed) {
+              this.state.scene = "playing";
+              this.audio.play("ui_start");
+            }
+            return;
+          }
+
+          if (this.state.scene === "playing") {
+            if (this.input.wasKeyPressed("KeyP")) {
+              this.state.scene = "paused";
+              return;
+            }
+            if (this.input.wasKeyPressed("Escape")) {
+              this.state.scene = "title";
+              return;
+            }
+
+            // Phase 2+ gameplay updates (player, books, patrons, tasks) go here.
+            return;
+          }
+
+          if (this.state.scene === "paused") {
+            const resumeClicked =
+              p.clicked && this.input.isPointInRect(p.x, p.y, this.resumeButton);
+            const titleClicked =
+              p.clicked && this.input.isPointInRect(p.x, p.y, this.titleButton);
+
+            if (resumeClicked || this.input.wasKeyPressed("KeyP")) {
+              this.state.scene = "playing";
+            } else if (titleClicked || this.input.wasKeyPressed("Escape")) {
+              this.state.scene = "title";
+            }
+          }
+        }
+
+        render() {
+          const ctx = this.canvasManager.ctx;
+          this.canvasManager.beginFrame();
+
+          if (this.state.scene === "title") {
+            this.renderer.drawRoom(ctx, this.state, false);
+            this.renderTitleOverlay(ctx);
+          } else if (this.state.scene === "playing") {
+            this.renderer.drawRoom(ctx, this.state, true);
+            this.renderPhaseStatusBadge(ctx);
+          } else if (this.state.scene === "paused") {
+            this.renderer.drawRoom(ctx, this.state, true);
+            this.renderPauseOverlay(ctx);
+          }
+        }
+
+        renderTitleOverlay(ctx) {
+          const W = CONFIG.LOGICAL_WIDTH;
+          const H = CONFIG.LOGICAL_HEIGHT;
+          const C = CONFIG.COLORS;
+
+          // Dim backdrop
+          ctx.fillStyle = "rgba(22, 14, 10, 0.58)";
+          ctx.fillRect(0, 0, W, H);
+
+          // Title card
+          const card = { x: 200, y: 128, w: 560, h: 310 };
+          ctx.save();
+          drawRoundedRect(ctx, card.x, card.y, card.w, card.h, 14);
+          ctx.fillStyle = "rgba(42, 29, 21, 0.94)";
+          ctx.fill();
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = C.gold;
+          ctx.stroke();
+
+          // Inner gold hairline
+          drawRoundedRect(ctx, card.x + 10, card.y + 10, card.w - 20, card.h - 20, 8);
+          ctx.lineWidth = 1;
+          ctx.strokeStyle = "rgba(240, 203, 120, 0.45)";
+          ctx.stroke();
+
+          // Title text
+          ctx.fillStyle = C.goldBright;
+          ctx.font = "bold 44px Georgia, serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(CONFIG.TITLE, W / 2, 218);
+
+          // Subtitle
+          ctx.fillStyle = C.cream;
+          ctx.font = "italic 18px Georgia, serif";
+          ctx.fillText(CONFIG.SUBTITLE, W / 2, 268);
+
+          // Start button
+          const hoverStart = this.input.isPointInRect(
+            this.input.pointer.x,
+            this.input.pointer.y,
+            this.startButton
+          );
+          drawButton(ctx, this.startButton, "START GAME", hoverStart);
+
+          // Footer hint
+          ctx.fillStyle = "rgba(250, 244, 230, 0.65)";
+          ctx.font = "13px Georgia, serif";
+          ctx.fillText("960 × 600 Logical Resolution  •  Phase 1 Setup Ready", W / 2, 412);
+          ctx.restore();
+        }
+
+        renderPhaseStatusBadge(ctx) {
+          const W = CONFIG.LOGICAL_WIDTH;
+          const C = CONFIG.COLORS;
+
+          ctx.save();
+          drawRoundedRect(ctx, W / 2 - 190, 540, 380, 38, 19);
+          ctx.fillStyle = "rgba(38, 26, 19, 0.88)";
+          ctx.fill();
+          ctx.lineWidth = 1.5;
+          ctx.strokeStyle = C.gold;
+          ctx.stroke();
+
+          ctx.fillStyle = C.cream;
+          ctx.font = "14px Georgia, serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText("Phase 1 Setup Complete — Ready for Gameplay Systems", W / 2, 559);
+          ctx.restore();
+        }
+
+        renderPauseOverlay(ctx) {
+          const W = CONFIG.LOGICAL_WIDTH;
+          const H = CONFIG.LOGICAL_HEIGHT;
+          const C = CONFIG.COLORS;
+
+          ctx.fillStyle = "rgba(20, 12, 8, 0.62)";
+          ctx.fillRect(0, 0, W, H);
+
+          const panel = { x: 300, y: 185, w: 360, h: 255 };
+          ctx.save();
+          drawRoundedRect(ctx, panel.x, panel.y, panel.w, panel.h, 12);
+          ctx.fillStyle = "rgba(42, 29, 21, 0.96)";
+          ctx.fill();
+          ctx.lineWidth = 2.5;
+          ctx.strokeStyle = C.gold;
+          ctx.stroke();
+
+          ctx.fillStyle = C.goldBright;
+          ctx.font = "bold 32px Georgia, serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText("PAUSED", W / 2, 240);
+
+          const hoverResume = this.input.isPointInRect(
+            this.input.pointer.x,
+            this.input.pointer.y,
+            this.resumeButton
+          );
+          const hoverTitle = this.input.isPointInRect(
+            this.input.pointer.x,
+            this.input.pointer.y,
+            this.titleButton
+          );
+          drawButton(ctx, this.resumeButton, "RESUME", hoverResume);
+          drawButton(ctx, this.titleButton, "TITLE SCREEN", hoverTitle);
+          ctx.restore();
+        }
+      }
+
+      /* ======================================================================
+       * 9. BOOTSTRAP
+       * ==================================================================== */
+      function init() {
+        const canvas = document.getElementById("game-canvas");
+        if (!canvas) return;
+        const game = new LibraryManagerGame(canvas);
+        game.start();
+      }
+
+      if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", init);
+      } else {
+        init();
+      }
+    })();
+  </script>
+</body>
+</html>
