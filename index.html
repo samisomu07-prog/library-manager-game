@@ -1149,6 +1149,8 @@
           this.state.timeLimit = lvl === 3 ? 150 : lvl === 2 ? 180 : null;
           this.state.timeRemaining = this.state.timeLimit;
           this.state.lowTimeWarned = false;
+          this.state.finalRushWarned = false;
+          this.state.scoredBookIds = new Set();
           this.state.levelCompleted = false;
           this.state.levelBonusAwarded = false;
           this.state.levelNotice = "";
@@ -1240,9 +1242,17 @@
           const list = this.state.movingObstacles;
           if (!list || list.length === 0) return;
 
+          const rushBoost =
+            this.state.level === 3 &&
+            typeof this.state.timeRemaining === "number" &&
+            this.state.timeRemaining <= 20
+              ? 1.35
+              : 1;
+
           for (const ob of list) {
+            const step = ob.speed * rushBoost * ob.dir * dt;
             if (ob.axis === "x") {
-              ob.x += ob.speed * ob.dir * dt;
+              ob.x += step;
               if (ob.x <= ob.min) {
                 ob.x = ob.min;
                 ob.dir = 1;
@@ -1251,7 +1261,7 @@
                 ob.dir = -1;
               }
             } else {
-              ob.y += ob.speed * ob.dir * dt;
+              ob.y += step;
               if (ob.y <= ob.min) {
                 ob.y = ob.min;
                 ob.dir = 1;
@@ -1385,6 +1395,21 @@
                   2.4
                 );
                 this.audio.play("warning_low_time");
+              }
+              if (
+                this.state.level === 3 &&
+                this.state.timeRemaining <= 20 &&
+                !this.state.finalRushWarned
+              ) {
+                this.state.finalRushWarned = true;
+                this.showFeedback(
+                  "⚠ FINAL 20s! Obstacles Speeding Up!",
+                  "#ff6b57",
+                  CONFIG.LOGICAL_WIDTH / 2,
+                  132,
+                  2.6
+                );
+                this.audio.play("warning_final");
               }
               if (this.state.timeRemaining <= 0) {
                 this.state.scene = "time_up";
@@ -2061,9 +2086,17 @@
               shelf.books.push(book);
               player.carrying = null;
               player.animState = player.moving ? "walking" : "idle";
-              this.state.score += 10;
-              this.state.booksShelved += 1;
-              this.showFeedback(`+10! Placed in ${shelf.label}`, "#7be098", fx, fy, 1.5);
+              const alreadyScored =
+                this.state.scoredBookIds && this.state.scoredBookIds.has(book.id);
+              if (!alreadyScored) {
+                if (!this.state.scoredBookIds) this.state.scoredBookIds = new Set();
+                this.state.scoredBookIds.add(book.id);
+                this.state.score += 10;
+                this.state.booksShelved += 1;
+                this.showFeedback(`+10! Placed in ${shelf.label}`, "#7be098", fx, fy, 1.5);
+              } else {
+                this.showFeedback(`Returned to ${shelf.label}`, "#f0cb78", fx, fy, 1.3);
+              }
               this.audio.play("book_place_ok");
             } else {
               this.showFeedback(
