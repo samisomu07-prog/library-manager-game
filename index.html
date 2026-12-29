@@ -310,42 +310,50 @@
       }
 
       /* ======================================================================
-       * 7. LIBRARY BACKGROUND RENDERER (Static Room Preview)
+       * 7. LIBRARY ENVIRONMENT RENDERER (Top-Down 2D Floor Plan, 960x600)
        * ==================================================================== */
       class LibraryRenderer {
         constructor() {
+          // Top wall bookshelves (color-coded by genre)
           this.shelfSlots = [
-            { x: 64, y: 112, w: 180, h: 170, label: "HISTORY" },
-            { x: 274, y: 112, w: 180, h: 170, label: "SCIENCE" },
-            { x: 506, y: 112, w: 180, h: 170, label: "FICTION" },
-            { x: 716, y: 112, w: 180, h: 170, label: "ARTS" },
+            { x: 52, y: 76, w: 196, h: 78, label: "HISTORY", accent: "#c0564b" },
+            { x: 274, y: 76, w: 196, h: 78, label: "SCIENCE", accent: "#3d7ea6" },
+            { x: 496, y: 76, w: 196, h: 78, label: "FICTION", accent: "#4e8c63" },
+            { x: 718, y: 76, w: 196, h: 78, label: "ARTS", accent: "#9b5fa3" },
           ];
+
+          // Named functional zones inside the 960x600 screen
+          this.zones = {
+            misplaced: { x: 26, y: 192, w: 196, h: 170, label: "MISPLACED BOOKS" },
+            waiting: { x: 26, y: 392, w: 236, h: 184, label: "WAITING AREA" },
+            visitors: { x: 300, y: 454, w: 360, h: 122, label: "VISITOR AREA" },
+            storage: { x: 712, y: 366, w: 222, h: 210, label: "BOOK STORAGE" },
+          };
+
+          // Reading tables in the center
+          this.tables = [
+            { x: 304, y: 212, w: 146, h: 80, color: "#9c6b43" },
+            { x: 516, y: 212, w: 146, h: 80, color: "#9c6b43" },
+          ];
+
+          // Reception counter
+          this.reception = { x: 356, y: 366, w: 248, h: 60 };
         }
 
         drawRoom(ctx, state, showHud = true) {
           const W = CONFIG.LOGICAL_WIDTH;
           const H = CONFIG.LOGICAL_HEIGHT;
-          const C = CONFIG.COLORS;
 
-          // Wall gradient
-          const wallGrad = ctx.createLinearGradient(0, 0, 0, 290);
-          wallGrad.addColorStop(0, C.wallUpper);
-          wallGrad.addColorStop(1, C.wallLower);
-          ctx.fillStyle = wallGrad;
-          ctx.fillRect(0, 0, W, 290);
+          // Outer warm wood floor
+          ctx.fillStyle = "#d6b58c";
+          ctx.fillRect(0, 0, W, H);
 
-          // Wainscoting
-          ctx.fillStyle = C.wainscot;
-          ctx.fillRect(0, 260, W, 30);
-          ctx.fillStyle = C.gold;
-          ctx.fillRect(0, 258, W, 3);
-
-          // Wooden plank floor
-          const plankH = 26;
-          for (let y = 290; y < H; y += plankH) {
-            ctx.fillStyle = ((y / plankH) | 0) % 2 === 0 ? C.floorBase : C.floorPlankAlt;
+          // Horizontal wooden planks
+          const plankH = 22;
+          for (let y = 58; y < H; y += plankH) {
+            ctx.fillStyle = ((y / plankH) | 0) % 2 === 0 ? "#d9b990" : "#cfa97e";
             ctx.fillRect(0, y, W, plankH);
-            ctx.strokeStyle = "rgba(45, 31, 23, 0.28)";
+            ctx.strokeStyle = "rgba(110, 74, 42, 0.16)";
             ctx.lineWidth = 1;
             ctx.beginPath();
             ctx.moveTo(0, y);
@@ -353,143 +361,522 @@
             ctx.stroke();
           }
 
-          // Subtle rug in the center
-          ctx.save();
-          drawRoundedRect(ctx, 290, 338, 380, 180, 10);
-          ctx.fillStyle = "#6b302b";
-          ctx.fill();
-          ctx.lineWidth = 4;
-          ctx.strokeStyle = "#c9a25e";
-          ctx.stroke();
-          drawRoundedRect(ctx, 306, 354, 348, 148, 6);
-          ctx.lineWidth = 1.5;
-          ctx.strokeStyle = "rgba(250, 244, 230, 0.45)";
-          ctx.stroke();
-          ctx.restore();
+          // Top wall trim behind bookshelves
+          ctx.fillStyle = "#f2e7d3";
+          ctx.fillRect(0, 58, W, 108);
+          ctx.fillStyle = "#6e4b32";
+          ctx.fillRect(0, 164, W, 8);
 
-          // Bookshelves
+          // Colorful woven main carpet in the reading area
+          this.drawMainCarpet(ctx, 258, 186, 444, 150);
+
+          // Distinct functional zones
+          this.drawMisplacedZone(ctx, this.zones.misplaced);
+          this.drawWaitingArea(ctx, this.zones.waiting);
+          this.drawVisitorArea(ctx, this.zones.visitors);
+          this.drawStorageRoom(ctx, this.zones.storage);
+
+          // Top-down bookshelves
           this.shelfSlots.forEach((shelf, sIdx) => {
             this.drawBookshelf(ctx, shelf, sIdx);
           });
 
-          // Librarian front desk
-          this.drawDesk(ctx, 360, 442, 240, 74);
+          // Reading tables & chairs
+          this.tables.forEach((t, idx) => {
+            this.drawReadingTable(ctx, t, idx);
+          });
 
-          // Warm overhead lamp glow
-          const glow = ctx.createRadialGradient(W / 2, 160, 40, W / 2, 220, 480);
-          glow.addColorStop(0, "rgba(255, 232, 175, 0.16)");
-          glow.addColorStop(1, "rgba(255, 232, 175, 0)");
-          ctx.fillStyle = glow;
-          ctx.fillRect(0, 0, W, H);
+          // Reception counter
+          this.drawReceptionCounter(ctx, this.reception);
 
-          // Soft vignette
-          const vig = ctx.createRadialGradient(W / 2, H / 2, 240, W / 2, H / 2, 620);
+          // Decorative potted plants
+          this.drawPlant(ctx, 24, 96, 15);
+          this.drawPlant(ctx, 936, 96, 15);
+          this.drawPlant(ctx, 682, 392, 13);
+          this.drawPlant(ctx, 274, 554, 13);
+
+          // Soft ambient vignette around screen edges
+          const vig = ctx.createRadialGradient(W / 2, H / 2, 290, W / 2, H / 2, 620);
           vig.addColorStop(0, "rgba(0, 0, 0, 0)");
-          vig.addColorStop(1, "rgba(20, 12, 8, 0.35)");
+          vig.addColorStop(1, "rgba(42, 28, 18, 0.22)");
           ctx.fillStyle = vig;
           ctx.fillRect(0, 0, W, H);
+
+          // Outer room border frame
+          ctx.strokeStyle = "#4d3527";
+          ctx.lineWidth = 6;
+          ctx.strokeRect(3, 60, W - 6, H - 63);
 
           if (showHud) {
             this.drawHud(ctx, state);
           }
         }
 
+        drawZoneLabel(ctx, text, cx, y, bgColor, textColor = "#faf4e6") {
+          ctx.save();
+          ctx.font = "bold 10.5px Georgia, serif";
+          const padX = 10;
+          const tw = ctx.measureText(text).width + padX * 2;
+          drawRoundedRect(ctx, cx - tw / 2, y - 9, tw, 18, 9);
+          ctx.fillStyle = bgColor;
+          ctx.fill();
+          ctx.fillStyle = textColor;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(text, cx, y + 0.5);
+          ctx.restore();
+        }
+
+        drawMainCarpet(ctx, x, y, w, h) {
+          ctx.save();
+          drawRoundedRect(ctx, x, y, w, h, 14);
+          ctx.fillStyle = "#5b7f78";
+          ctx.fill();
+          ctx.lineWidth = 4;
+          ctx.strokeStyle = "#d9b46c";
+          ctx.stroke();
+
+          drawRoundedRect(ctx, x + 10, y + 10, w - 20, h - 20, 8);
+          ctx.lineWidth = 1.5;
+          ctx.strokeStyle = "rgba(250, 244, 230, 0.55)";
+          ctx.stroke();
+          ctx.restore();
+        }
+
         drawBookshelf(ctx, shelf, seedOffset) {
+          const { x, y, w, h, label, accent } = shelf;
           const C = CONFIG.COLORS;
-          const { x, y, w, h, label } = shelf;
 
-          // Shadow
-          ctx.fillStyle = "rgba(20, 12, 8, 0.25)";
-          ctx.fillRect(x + 6, y + 6, w, h);
+          // Floor shadow
+          ctx.fillStyle = "rgba(35, 22, 14, 0.25)";
+          drawRoundedRect(ctx, x + 4, y + 6, w, h, 5);
+          ctx.fill();
 
-          // Outer frame
-          ctx.fillStyle = C.woodDark;
-          ctx.fillRect(x, y, w, h);
+          // Wooden bookcase top-down frame
+          ctx.fillStyle = "#5a3b28";
+          drawRoundedRect(ctx, x, y, w, h, 5);
+          ctx.fill();
+          ctx.strokeStyle = "#362216";
+          ctx.lineWidth = 2;
+          ctx.stroke();
 
-          // Inner backing
-          ctx.fillStyle = "#22160f";
-          ctx.fillRect(x + 8, y + 26, w - 16, h - 34);
+          // Top wood ledge
+          ctx.fillStyle = "#7a5237";
+          ctx.fillRect(x + 4, y + 4, w - 8, 12);
 
-          // Category plaque
-          ctx.fillStyle = C.gold;
-          ctx.fillRect(x + 36, y + 6, w - 72, 16);
-          ctx.fillStyle = C.woodDark;
+          // Colored genre banner
+          drawRoundedRect(ctx, x + 36, y + 3, w - 72, 16, 4);
+          ctx.fillStyle = accent;
+          ctx.fill();
+          ctx.fillStyle = "#faf4e6";
           ctx.font = "bold 10px Georgia, serif";
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
-          ctx.fillText(label, x + w / 2, y + 14.5);
+          ctx.fillText(label, x + w / 2, y + 11.5);
 
-          // 3 shelf rows of decorative books
-          const rows = 3;
-          const innerH = h - 36;
-          const rowH = innerH / rows;
+          // Two rows of colorful top-down book spines
+          for (let row = 0; row < 2; row++) {
+            const ry = y + 24 + row * 24;
+            ctx.fillStyle = "#362216";
+            ctx.fillRect(x + 8, ry, w - 16, 19);
 
-          for (let r = 0; r < rows; r++) {
-            const shelfY = y + 26 + (r + 1) * rowH;
-            ctx.fillStyle = C.woodMid;
-            ctx.fillRect(x + 6, shelfY - 4, w - 12, 6);
-
-            let bx = x + 12;
+            let bx = x + 11;
             let i = 0;
-            while (bx < x + w - 22) {
-              const hash = (seedOffset * 31 + r * 17 + i * 13) % 100;
-              const bw = 10 + (hash % 6);
-              const bh = rowH - 12 - (hash % 7);
-              const color = C.bookColors[(hash + r + seedOffset) % C.bookColors.length];
-
-              ctx.fillStyle = color;
-              ctx.fillRect(bx, shelfY - 4 - bh, bw, bh);
-
-              // Subtle spine highlight
-              ctx.fillStyle = "rgba(255, 240, 210, 0.2)";
-              ctx.fillRect(bx + 2, shelfY - 4 - bh + 5, bw - 4, 2);
-
+            while (bx < x + w - 20) {
+              const hash = (seedOffset * 37 + row * 19 + i * 11) % 100;
+              const bw = 9 + (hash % 5);
+              ctx.fillStyle = C.bookColors[(hash + row + seedOffset) % C.bookColors.length];
+              ctx.fillRect(bx, ry + 2, bw, 15);
+              ctx.fillStyle = "rgba(255, 245, 220, 0.35)";
+              ctx.fillRect(bx + 1, ry + 4, bw - 2, 2);
               bx += bw + 2;
               i++;
             }
           }
         }
 
-        drawDesk(ctx, x, y, w, h) {
+        drawReadingTable(ctx, table, idx) {
+          const { x, y, w, h, color } = table;
+
+          // Chairs (2 top, 2 bottom)
+          const chairPositions = [
+            { cx: x + 38, cy: y - 14 },
+            { cx: x + w - 38, cy: y - 14 },
+            { cx: x + 38, cy: y + h + 14 },
+            { cx: x + w - 38, cy: y + h + 14 },
+          ];
+          chairPositions.forEach((c) => {
+            ctx.fillStyle = "rgba(35, 22, 14, 0.22)";
+            ctx.beginPath();
+            ctx.arc(c.cx + 2, c.cy + 3, 13, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = idx === 0 ? "#c96f53" : "#4b7b9a";
+            ctx.beginPath();
+            ctx.arc(c.cx, c.cy, 12, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = "#3c2618";
+            ctx.lineWidth = 1.8;
+            ctx.stroke();
+          });
+
+          // Table shadow
+          ctx.fillStyle = "rgba(35, 22, 14, 0.28)";
+          drawRoundedRect(ctx, x + 5, y + 6, w, h, 10);
+          ctx.fill();
+
+          // Tabletop
+          ctx.fillStyle = color;
+          drawRoundedRect(ctx, x, y, w, h, 10);
+          ctx.fill();
+          ctx.strokeStyle = "#4d301d";
+          ctx.lineWidth = 2.5;
+          ctx.stroke();
+
+          // Inner highlight
+          drawRoundedRect(ctx, x + 6, y + 6, w - 12, h - 12, 6);
+          ctx.strokeStyle = "rgba(255, 235, 200, 0.28)";
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+
+          // Small reading lamp
+          ctx.fillStyle = "#e8c266";
+          ctx.beginPath();
+          ctx.arc(x + w / 2, y + h / 2, 9, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = "#7a5b24";
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+
+          // Open book on table
+          const bx = idx === 0 ? x + 22 : x + w - 52;
+          const by = y + 26;
+          ctx.fillStyle = "#faf4e6";
+          ctx.fillRect(bx, by, 30, 20);
+          ctx.strokeStyle = "#8a6d4b";
+          ctx.lineWidth = 1;
+          ctx.strokeRect(bx, by, 30, 20);
+          ctx.beginPath();
+          ctx.moveTo(bx + 15, by);
+          ctx.lineTo(bx + 15, by + 20);
+          ctx.stroke();
+        }
+
+        drawReceptionCounter(ctx, desk) {
+          const { x, y, w, h } = desk;
           const C = CONFIG.COLORS;
 
           // Shadow
-          ctx.fillStyle = "rgba(20, 12, 8, 0.35)";
-          drawRoundedRect(ctx, x + 6, y + 10, w, h, 8);
+          ctx.fillStyle = "rgba(35, 22, 14, 0.32)";
+          drawRoundedRect(ctx, x + 5, y + 7, w, h, 10);
           ctx.fill();
 
-          // Desk front
-          ctx.fillStyle = C.woodMid;
-          drawRoundedRect(ctx, x, y + 16, w, h - 16, 6);
+          // Counter body
+          ctx.fillStyle = "#6c4630";
+          drawRoundedRect(ctx, x, y, w, h, 10);
           ctx.fill();
-          ctx.strokeStyle = C.woodDark;
-          ctx.lineWidth = 2;
+          ctx.strokeStyle = "#3a2417";
+          ctx.lineWidth = 2.5;
           ctx.stroke();
 
-          // Desk top
-          ctx.fillStyle = C.woodLight;
-          drawRoundedRect(ctx, x - 6, y, w + 12, 24, 6);
+          // Countertop strip
+          ctx.fillStyle = "#8d6144";
+          drawRoundedRect(ctx, x + 6, y + 6, w - 12, h - 22, 6);
           ctx.fill();
-          ctx.strokeStyle = C.woodDark;
-          ctx.stroke();
 
-          // Desk bell
-          ctx.fillStyle = C.gold;
+          // Monitor / check-in terminal
+          ctx.fillStyle = "#2b3036";
+          ctx.fillRect(x + 28, y + 12, 34, 22);
+          ctx.fillStyle = "#77c2d6";
+          ctx.fillRect(x + 31, y + 15, 28, 16);
+
+          // Brass bell
+          ctx.fillStyle = C.goldBright;
           ctx.beginPath();
-          ctx.arc(x + 36, y + 10, 8, Math.PI, 0);
+          ctx.arc(x + w - 34, y + 24, 9, 0, Math.PI * 2);
           ctx.fill();
-          ctx.fillStyle = C.woodDark;
-          ctx.fillRect(x + 26, y + 10, 20, 3);
+          ctx.strokeStyle = "#7a5b24";
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
 
           // Open ledger
           ctx.fillStyle = C.cream;
-          ctx.fillRect(x + w / 2 - 22, y + 4, 44, 14);
-          ctx.strokeStyle = C.mutedInk;
+          ctx.fillRect(x + w / 2 - 22, y + 12, 44, 24);
+          ctx.strokeStyle = "#7a634b";
           ctx.lineWidth = 1;
           ctx.beginPath();
-          ctx.moveTo(x + w / 2, y + 4);
-          ctx.lineTo(x + w / 2, y + 18);
+          ctx.moveTo(x + w / 2, y + 12);
+          ctx.lineTo(x + w / 2, y + 36);
           ctx.stroke();
+
+          // Label
+          this.drawZoneLabel(ctx, "RECEPTION", x + w / 2, y + h - 8, "#3a2417", C.goldBright);
+        }
+
+        drawMisplacedZone(ctx, z) {
+          ctx.save();
+          // Warm amber sorting mat
+          drawRoundedRect(ctx, z.x, z.y, z.w, z.h, 12);
+          ctx.fillStyle = "#f2dfb8";
+          ctx.fill();
+          ctx.setLineDash([7, 5]);
+          ctx.lineWidth = 2.5;
+          ctx.strokeStyle = "#b9752b";
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          // Label
+          this.drawZoneLabel(ctx, z.label, z.x + z.w / 2, z.y + 18, "#b9752b");
+
+          // Rolling return cart
+          const cart = { x: z.x + 28, y: z.y + 46, w: 66, h: 98 };
+          ctx.fillStyle = "rgba(35, 22, 14, 0.2)";
+          drawRoundedRect(ctx, cart.x + 4, cart.y + 5, cart.w, cart.h, 6);
+          ctx.fill();
+          ctx.fillStyle = "#7a8c99";
+          drawRoundedRect(ctx, cart.x, cart.y, cart.w, cart.h, 6);
+          ctx.fill();
+          ctx.strokeStyle = "#41505c";
+          ctx.lineWidth = 2;
+          ctx.stroke();
+
+          // Stray books stacked on cart
+          const bookRects = [
+            { x: cart.x + 8, y: cart.y + 10, w: 22, h: 30, c: "#c0564b" },
+            { x: cart.x + 34, y: cart.y + 14, w: 20, h: 28, c: "#3d7ea6" },
+            { x: cart.x + 12, y: cart.y + 48, w: 40, h: 18, c: "#4e8c63" },
+            { x: cart.x + 14, y: cart.y + 70, w: 34, h: 16, c: "#9b5fa3" },
+          ];
+          bookRects.forEach((b) => {
+            ctx.fillStyle = b.c;
+            ctx.fillRect(b.x, b.y, b.w, b.h);
+            ctx.strokeStyle = "rgba(255,255,255,0.45)";
+            ctx.lineWidth = 1;
+            ctx.strokeRect(b.x + 2, b.y + 2, b.w - 4, b.h - 4);
+          });
+
+          // Drop-off tray beside cart
+          const tray = { x: z.x + 114, y: z.y + 56, w: 62, h: 78 };
+          ctx.fillStyle = "#c9a679";
+          drawRoundedRect(ctx, tray.x, tray.y, tray.w, tray.h, 6);
+          ctx.fill();
+          ctx.strokeStyle = "#7d5b34";
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          ctx.fillStyle = "#d9c29f";
+          ctx.fillRect(tray.x + 8, tray.y + 10, tray.w - 16, tray.h - 20);
+          ctx.restore();
+        }
+
+        drawWaitingArea(ctx, z) {
+          ctx.save();
+          // Soft sage/teal rug
+          drawRoundedRect(ctx, z.x, z.y, z.w, z.h, 12);
+          ctx.fillStyle = "#cbe0d5";
+          ctx.fill();
+          ctx.lineWidth = 2.5;
+          ctx.strokeStyle = "#5f8c76";
+          ctx.stroke();
+
+          this.drawZoneLabel(ctx, z.label, z.x + z.w / 2, z.y + 18, "#4b7560");
+
+          // Long sofa / bench along left side
+          ctx.fillStyle = "rgba(35, 22, 14, 0.22)";
+          drawRoundedRect(ctx, z.x + 20, z.y + 44, 48, 114, 8);
+          ctx.fill();
+          ctx.fillStyle = "#d06a52";
+          drawRoundedRect(ctx, z.x + 16, z.y + 40, 48, 114, 8);
+          ctx.fill();
+          ctx.strokeStyle = "#823828";
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          // Cushions
+          ctx.strokeStyle = "rgba(255, 235, 220, 0.45)";
+          ctx.beginPath();
+          ctx.moveTo(z.x + 20, z.y + 78);
+          ctx.lineTo(z.x + 60, z.y + 78);
+          ctx.moveTo(z.x + 20, z.y + 116);
+          ctx.lineTo(z.x + 60, z.y + 116);
+          ctx.stroke();
+
+          // Two cozy armchairs
+          [
+            { x: z.x + 150, y: z.y + 52 },
+            { x: z.x + 150, y: z.y + 124 },
+          ].forEach((ac) => {
+            ctx.fillStyle = "rgba(35, 22, 14, 0.2)";
+            drawRoundedRect(ctx, ac.x + 3, ac.y + 4, 52, 42, 10);
+            ctx.fill();
+            ctx.fillStyle = "#4d7c9e";
+            drawRoundedRect(ctx, ac.x, ac.y, 52, 42, 10);
+            ctx.fill();
+            ctx.strokeStyle = "#2b4d66";
+            ctx.lineWidth = 2;
+            ctx.stroke();
+          });
+
+          // Coffee table with magazine
+          ctx.fillStyle = "#8f623c";
+          drawRoundedRect(ctx, z.x + 84, z.y + 74, 48, 48, 6);
+          ctx.fill();
+          ctx.strokeStyle = "#4d301d";
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          ctx.fillStyle = "#f2cf7e";
+          ctx.fillRect(z.x + 95, z.y + 88, 22, 16);
+          ctx.restore();
+        }
+
+        drawVisitorArea(ctx, z) {
+          ctx.save();
+          // Subtle warm runner mat guiding visitors to reception
+          drawRoundedRect(ctx, z.x, z.y, z.w, z.h, 12);
+          ctx.fillStyle = "rgba(235, 206, 162, 0.72)";
+          ctx.fill();
+          ctx.setLineDash([6, 6]);
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = "#9b6c3e";
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          this.drawZoneLabel(ctx, z.label, z.x + z.w / 2, z.y + 18, "#8c5c2e");
+
+          // Queue guide posts / velvet rope accents
+          const postX1 = z.x + 68;
+          const postX2 = z.x + z.w - 68;
+          ctx.strokeStyle = "#9b3b36";
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(postX1, z.y + 42);
+          ctx.lineTo(postX1, z.y + 84);
+          ctx.moveTo(postX2, z.y + 42);
+          ctx.lineTo(postX2, z.y + 84);
+          ctx.stroke();
+
+          [
+            [postX1, z.y + 42],
+            [postX1, z.y + 84],
+            [postX2, z.y + 42],
+            [postX2, z.y + 84],
+          ].forEach(([px, py]) => {
+            ctx.fillStyle = "#d4a84f";
+            ctx.beginPath();
+            ctx.arc(px, py, 6, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = "#5c4014";
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+          });
+
+          // Entrance welcome mat at bottom
+          drawRoundedRect(ctx, z.x + z.w / 2 - 58, z.y + z.h - 26, 116, 20, 4);
+          ctx.fillStyle = "#6e3e34";
+          ctx.fill();
+          ctx.fillStyle = "#f6e7c8";
+          ctx.font = "bold 9.5px Georgia, serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText("ENTRANCE", z.x + z.w / 2, z.y + z.h - 15.5);
+          ctx.restore();
+        }
+
+        drawStorageRoom(ctx, z) {
+          ctx.save();
+          // Cool stone-tile floor for storage
+          drawRoundedRect(ctx, z.x, z.y, z.w, z.h, 8);
+          ctx.fillStyle = "#cfd4d8";
+          ctx.fill();
+
+          // Subtle tile grid
+          ctx.strokeStyle = "rgba(80, 90, 100, 0.2)";
+          ctx.lineWidth = 1;
+          for (let tx = z.x + 28; tx < z.x + z.w; tx += 28) {
+            ctx.beginPath();
+            ctx.moveTo(tx, z.y);
+            ctx.lineTo(tx, z.y + z.h);
+            ctx.stroke();
+          }
+          for (let ty = z.y + 28; ty < z.y + z.h; ty += 28) {
+            ctx.beginPath();
+            ctx.moveTo(z.x, ty);
+            ctx.lineTo(z.x + z.w, ty);
+            ctx.stroke();
+          }
+
+          // Room walls with left doorway opening
+          ctx.strokeStyle = "#4c5661";
+          ctx.lineWidth = 6;
+          ctx.beginPath();
+          // Top wall
+          ctx.moveTo(z.x, z.y);
+          ctx.lineTo(z.x + z.w, z.y);
+          // Right wall
+          ctx.lineTo(z.x + z.w, z.y + z.h);
+          // Bottom wall
+          ctx.lineTo(z.x, z.y + z.h);
+          // Lower left wall
+          ctx.lineTo(z.x, z.y + 118);
+          ctx.stroke();
+          // Upper left wall stub
+          ctx.beginPath();
+          ctx.moveTo(z.x, z.y);
+          ctx.lineTo(z.x, z.y + 44);
+          ctx.stroke();
+
+          this.drawZoneLabel(ctx, z.label, z.x + z.w / 2, z.y + 18, "#4c5661");
+
+          // Storage crates & book boxes
+          const crates = [
+            { x: z.x + 124, y: z.y + 44, w: 72, h: 48, c: "#b88a58" },
+            { x: z.x + 124, y: z.y + 104, w: 72, h: 48, c: "#a67a4c" },
+            { x: z.x + 34, y: z.y + 136, w: 58, h: 48, c: "#c29460" },
+          ];
+          crates.forEach((cr) => {
+            ctx.fillStyle = "rgba(25, 30, 36, 0.22)";
+            ctx.fillRect(cr.x + 4, cr.y + 5, cr.w, cr.h);
+            ctx.fillStyle = cr.c;
+            ctx.fillRect(cr.x, cr.y, cr.w, cr.h);
+            ctx.strokeStyle = "#6e4b28";
+            ctx.lineWidth = 2;
+            ctx.strokeRect(cr.x, cr.y, cr.w, cr.h);
+            ctx.beginPath();
+            ctx.moveTo(cr.x, cr.y);
+            ctx.lineTo(cr.x + cr.w, cr.y + cr.h);
+            ctx.stroke();
+          });
+
+          // Reserve shelf along bottom-right
+          ctx.fillStyle = "#5a3b28";
+          ctx.fillRect(z.x + 108, z.y + 168, 92, 22);
+          ctx.strokeStyle = "#362216";
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(z.x + 108, z.y + 168, 92, 22);
+          ctx.restore();
+        }
+
+        drawPlant(ctx, x, y, r) {
+          ctx.save();
+          ctx.fillStyle = "rgba(35, 22, 14, 0.22)";
+          ctx.beginPath();
+          ctx.arc(x + 2, y + 3, r, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = "#9c5b3e";
+          ctx.beginPath();
+          ctx.arc(x, y, r * 0.72, 0, Math.PI * 2);
+          ctx.fill();
+
+          const leaves = 6;
+          for (let i = 0; i < leaves; i++) {
+            const ang = (i / leaves) * Math.PI * 2;
+            const lx = x + Math.cos(ang) * (r * 0.62);
+            const ly = y + Math.sin(ang) * (r * 0.62);
+            ctx.fillStyle = i % 2 === 0 ? "#4e8c54" : "#64a668";
+            ctx.beginPath();
+            ctx.arc(lx, ly, r * 0.45, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
         }
 
         drawHud(ctx, state) {
@@ -657,7 +1044,6 @@
             this.renderTitleOverlay(ctx);
           } else if (this.state.scene === "playing") {
             this.renderer.drawRoom(ctx, this.state, true);
-            this.renderPhaseStatusBadge(ctx);
           } else if (this.state.scene === "paused") {
             this.renderer.drawRoom(ctx, this.state, true);
             this.renderPauseOverlay(ctx);
