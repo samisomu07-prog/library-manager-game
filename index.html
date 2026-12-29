@@ -272,9 +272,23 @@
       function createInitialBooks(level = 1) {
         const catMap = Object.fromEntries(CONFIG.CATEGORIES.map((c) => [c.key, c]));
         // Level 1: Library Basics — 5 misplaced books (1 per category)
-        // Level 2: Busy Library — 8 misplaced books across the floor
+        // Level 2: Busy Library — 8 misplaced books
+        // Level 3: Library Rush — 10 misplaced books (2 per category)
         const placements =
-          level === 2
+          level === 3
+            ? [
+                { key: "fiction", x: 156, y: 262, rot: -0.22 },
+                { key: "science", x: 186, y: 318, rot: 0.16 },
+                { key: "history", x: 480, y: 228, rot: -0.14 },
+                { key: "technology", x: 752, y: 220, rot: 0.24 },
+                { key: "literature", x: 842, y: 286, rot: -0.18 },
+                { key: "fiction", x: 138, y: 452, rot: 0.15 },
+                { key: "science", x: 326, y: 508, rot: -0.24 },
+                { key: "history", x: 632, y: 510, rot: 0.2 },
+                { key: "technology", x: 758, y: 446, rot: -0.12 },
+                { key: "literature", x: 256, y: 344, rot: 0.1 },
+              ]
+            : level === 2
             ? [
                 { key: "fiction", x: 158, y: 264, rot: -0.22 },
                 { key: "science", x: 186, y: 318, rot: 0.16 },
@@ -1127,12 +1141,13 @@
             ...s,
             books: [],
           }));
-          const isLevel2 = level === 2;
-          this.state.level = isLevel2 ? 2 : 1;
-          this.state.levelName = isLevel2 ? "Busy Library" : "Library Basics";
-          this.state.targetRequests = isLevel2 ? 5 : 3;
-          this.state.timeLimit = isLevel2 ? 180 : null;
-          this.state.timeRemaining = isLevel2 ? 180 : null;
+          const lvl = level === 3 ? 3 : level === 2 ? 2 : 1;
+          this.state.level = lvl;
+          this.state.levelName =
+            lvl === 3 ? "Library Rush" : lvl === 2 ? "Busy Library" : "Library Basics";
+          this.state.targetRequests = lvl === 3 ? 6 : lvl === 2 ? 5 : 3;
+          this.state.timeLimit = lvl === 3 ? 150 : lvl === 2 ? 180 : null;
+          this.state.timeRemaining = this.state.timeLimit;
           this.state.lowTimeWarned = false;
           this.state.levelCompleted = false;
           this.state.levelBonusAwarded = false;
@@ -1154,8 +1169,8 @@
         }
 
         createMovingObstacles(level) {
-          if (level !== 2) return [];
-          return [
+          if (level < 2) return [];
+          const list = [
             {
               id: "moving-shelf-1",
               type: "shelf",
@@ -1166,7 +1181,7 @@
               axis: "x",
               min: 246,
               max: 626,
-              speed: 62,
+              speed: level === 3 ? 88 : 62,
               dir: 1,
             },
             {
@@ -1179,10 +1194,26 @@
               axis: "y",
               min: 196,
               max: 274,
-              speed: 44,
+              speed: level === 3 ? 62 : 44,
               dir: 1,
             },
           ];
+          if (level === 3) {
+            list.push({
+              id: "moving-partition-2",
+              type: "partition",
+              x: 244,
+              y: 210,
+              w: 18,
+              h: 74,
+              axis: "y",
+              min: 196,
+              max: 280,
+              speed: 58,
+              dir: -1,
+            });
+          }
+          return list;
         }
 
         updateMovingObstacles(dt) {
@@ -1388,6 +1419,8 @@
             if (nextClicked || this.input.wasKeyPressed("Enter")) {
               if (this.state.level === 1) {
                 this.startNewGame(2);
+              } else if (this.state.level === 2) {
+                this.startNewGame(3);
               } else {
                 this.startNewGame(1);
               }
@@ -2299,11 +2332,11 @@
           ctx.font = "bold 32px Georgia, serif";
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
-          ctx.fillText("LEVEL 1 COMPLETE!", W / 2, 170);
+          ctx.fillText(`LEVEL ${this.state.level || 1} COMPLETE!`, W / 2, 170);
 
           ctx.fillStyle = C.cream;
           ctx.font = "italic 16px Georgia, serif";
-          ctx.fillText("Library Basics  •  All Tasks Finished", W / 2, 202);
+          ctx.fillText(`${this.state.levelName || "Library Basics"}  •  All Tasks Finished`, W / 2, 202);
 
           // Summary stats box
           const box = { x: 284, y: 224, w: 392, h: 122 };
