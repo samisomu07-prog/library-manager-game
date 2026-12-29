@@ -271,20 +271,13 @@
 
       function createInitialBooks() {
         const catMap = Object.fromEntries(CONFIG.CATEGORIES.map((c) => [c.key, c]));
+        // Level 1: Library Basics — 5 clearly placed misplaced books (1 per category)
         const placements = [
-          // Misplaced books zone & left aisle
-          { key: "fiction", x: 162, y: 268, rot: -0.22 },
-          { key: "science", x: 186, y: 316, rot: 0.18 },
-          // Reading area (accessible walkable floor around tables)
-          { key: "history", x: 482, y: 254, rot: -0.14 },
-          { key: "technology", x: 748, y: 232, rot: 0.28 },
-          { key: "literature", x: 842, y: 294, rot: -0.18 },
-          // Waiting area / visitor area / storage doorway
-          { key: "fiction", x: 138, y: 452, rot: 0.15 },
-          { key: "science", x: 326, y: 506, rot: -0.25 },
-          { key: "history", x: 632, y: 508, rot: 0.2 },
-          { key: "technology", x: 754, y: 446, rot: -0.12 },
-          { key: "literature", x: 258, y: 344, rot: 0.1 },
+          { key: "fiction", x: 162, y: 268, rot: -0.18 },
+          { key: "science", x: 482, y: 254, rot: 0.14 },
+          { key: "history", x: 748, y: 232, rot: -0.16 },
+          { key: "technology", x: 186, y: 316, rot: 0.2 },
+          { key: "literature", x: 754, y: 446, rot: -0.12 },
         ];
         return placements.map((p, idx) => {
           const cat = catMap[p.key];
@@ -963,9 +956,9 @@
 
           ctx.font = "13.5px Georgia, serif";
           ctx.fillStyle = C.cream;
-          ctx.fillText(`DAY ${state.day}`, 206, 29);
-          ctx.fillText(`SCORE: ${state.score}`, 266, 29);
-          ctx.fillText(`DONE: ${state.completedRequestIds ? state.completedRequestIds.size : 0}`, 364, 29);
+          ctx.fillText(`LV${state.level || 1}`, 206, 29);
+          ctx.fillText(`SCORE: ${state.score}`, 254, 29);
+          ctx.fillText(`DONE: ${state.completedRequestIds ? state.completedRequestIds.size : 0}/${state.targetRequests || 3}`, 350, 29);
 
           // Pending visitor requests chips in HUD
           const pending = (state.requests || []).filter((r) => r.status === "pending");
@@ -1074,16 +1067,20 @@
             ...s,
             books: [],
           }));
+          this.state.level = 1;
+          this.state.levelName = "Library Basics";
+          this.state.targetRequests = 3;
           this.state.books = createInitialBooks();
           this.state.feedback = [];
           this.state.nextRequestId = 1;
           this.state.requests = [];
           this.state.completedRequestIds = new Set();
           this.state.visitors = [
-            this.createVisitor(0),
-            this.createVisitor(1),
-            this.createVisitor(2),
+            this.createVisitor(0, "fiction"),
+            this.createVisitor(1, "science"),
+            this.createVisitor(2, "history"),
           ];
+          this.state.requestsSpawned = 3;
           this.state.visitorRespawnTimer = 0;
           this.audio.play("ui_start");
         }
@@ -1154,6 +1151,33 @@
             this.updateFeedback(dt);
             if (this.input.wasKeyPressed("KeyE")) {
               this.handleInteraction();
+            }
+
+            // Check Level 1 completion: all misplaced books arranged & all visitor requests done
+            const floorBooks = this.state.books.filter((b) => b.status === "floor").length;
+            const carrying = Boolean(this.state.player && this.state.player.carrying);
+            const doneRequests = this.state.completedRequestIds.size;
+            if (
+              floorBooks === 0 &&
+              !carrying &&
+              doneRequests >= (this.state.targetRequests || 3)
+            ) {
+              this.state.scene = "level_complete";
+              this.audio.play("level_complete");
+            }
+            return;
+          }
+
+          if (this.state.scene === "level_complete") {
+            const playAgainClicked =
+              p.clicked && this.input.isPointInRect(p.x, p.y, this.resumeButton);
+            const titleClicked =
+              p.clicked && this.input.isPointInRect(p.x, p.y, this.titleButton);
+
+            if (playAgainClicked || this.input.wasKeyPressed("Enter")) {
+              this.startNewGame();
+            } else if (titleClicked || this.input.wasKeyPressed("Escape")) {
+              this.state.scene = "title";
             }
             return;
           }
@@ -1476,7 +1500,7 @@
           return best;
         }
 
-        createVisitor(slotIndex) {
+        createVisitor(slotIndex, forcedCategory = null) {
           const slots = [
             { x: 392, y: 492 },
             { x: 480, y: 492 },
@@ -1485,7 +1509,9 @@
           const shirtPalette = ["#4b7b9a", "#c96f53", "#6d5f9e", "#4f8c6e", "#b87a3b"];
           const hairPalette = ["#3d281c", "#6e472b", "#262121", "#8c5c32", "#4a3228"];
           const cats = CONFIG.CATEGORIES;
-          const cat = cats[Math.floor(Math.random() * cats.length)];
+          const cat = forcedCategory
+            ? cats.find((c) => c.key === forcedCategory) || cats[0]
+            : cats[Math.floor(Math.random() * cats.length)];
           const pos = slots[slotIndex % slots.length];
           const reqSeq = this.state.nextRequestId || 1;
           this.state.nextRequestId = reqSeq + 1;
@@ -1526,8 +1552,10 @@
             v.idlePhase += dt * 2.4;
           }
 
-          // Respawn a new visitor into an empty slot after a short pause
-          if (this.state.visitors.length < 3) {
+          // Respawn a new visitor only if the level still has pending quota
+          const target = this.state.targetRequests || 3;
+          const spawned = this.state.requestsSpawned || 0;
+          if (this.state.visitors.length < 3 && spawned < target) {
             this.state.visitorRespawnTimer += dt;
             if (this.state.visitorRespawnTimer >= 2.5) {
               this.state.visitorRespawnTimer = 0;
@@ -1535,6 +1563,7 @@
               for (let s = 0; s < 3; s++) {
                 if (!occupied.has(s)) {
                   this.state.visitors.push(this.createVisitor(s));
+                  this.state.requestsSpawned = spawned + 1;
                   break;
                 }
               }
@@ -1760,6 +1789,18 @@
             player.carrying = nearest;
             player.animState = "carrying";
             this.audio.play("book_pickup");
+            return;
+          }
+
+          // Or borrow a book from a shelf so visitor requests are always completable
+          const shelf = this.findNearestShelf(player, 68);
+          if (shelf && shelf.books && shelf.books.length > 0) {
+            const borrowed = shelf.books.pop();
+            borrowed.status = "carried";
+            player.carrying = borrowed;
+            player.animState = "carrying";
+            this.showFeedback(`Took ${borrowed.categoryLabel} book`, "#f0cb78", shelf.x + shelf.w / 2, shelf.y + shelf.h + 10, 1.2);
+            this.audio.play("book_pickup");
           }
         }
 
@@ -1924,7 +1965,61 @@
             this.drawPlayer(ctx, this.state.player);
             this.drawFeedback(ctx);
             this.renderPauseOverlay(ctx);
+          } else if (this.state.scene === "level_complete") {
+            this.renderer.drawRoom(ctx, this.state, true);
+            this.drawVisitors(ctx, this.state.player);
+            this.drawPlayer(ctx, this.state.player);
+            this.renderLevelCompleteOverlay(ctx);
           }
+        }
+
+        renderLevelCompleteOverlay(ctx) {
+          const W = CONFIG.LOGICAL_WIDTH;
+          const H = CONFIG.LOGICAL_HEIGHT;
+          const C = CONFIG.COLORS;
+
+          ctx.fillStyle = "rgba(20, 12, 8, 0.68)";
+          ctx.fillRect(0, 0, W, H);
+
+          const panel = { x: 260, y: 150, w: 440, h: 300 };
+          ctx.save();
+          drawRoundedRect(ctx, panel.x, panel.y, panel.w, panel.h, 14);
+          ctx.fillStyle = "rgba(42, 29, 21, 0.96)";
+          ctx.fill();
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = C.gold;
+          ctx.stroke();
+
+          ctx.fillStyle = C.goldBright;
+          ctx.font = "bold 30px Georgia, serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText("LEVEL 1 COMPLETE!", W / 2, 200);
+
+          ctx.fillStyle = C.cream;
+          ctx.font = "italic 16px Georgia, serif";
+          ctx.fillText("Library Basics", W / 2, 232);
+
+          ctx.font = "15px Georgia, serif";
+          ctx.fillText(
+            `Score: ${this.state.score}   •   Requests Done: ${this.state.completedRequestIds.size}/${this.state.targetRequests}`,
+            W / 2,
+            266
+          );
+
+          const hoverPlay = this.input.isPointInRect(
+            this.input.pointer.x,
+            this.input.pointer.y,
+            this.resumeButton
+          );
+          const hoverTitle = this.input.isPointInRect(
+            this.input.pointer.x,
+            this.input.pointer.y,
+            this.titleButton
+          );
+          drawButton(ctx, this.resumeButton, "PLAY AGAIN", hoverPlay);
+          drawButton(ctx, this.titleButton, "TITLE SCREEN", hoverTitle);
+          ctx.restore();
         }
 
         drawMotes(ctx) {
