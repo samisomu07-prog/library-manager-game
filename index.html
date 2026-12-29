@@ -1263,6 +1263,7 @@
           this.state.requestsSpawned = 3;
           this.state.visitorRespawnTimer = 0;
           this.state.movingObstacles = this.createMovingObstacles(this.state.level);
+          this.state.sfxEnabled = this.audio.enabled;
           this.audio.play("ui_start");
         }
 
@@ -1542,8 +1543,22 @@
                 this.state.levelBonusAwarded = true;
                 this.state.score += 50;
               }
-              this.state.scene = "level_complete";
+              this.state.scene = this.state.level === 3 ? "win" : "level_complete";
               this.audio.play("level_complete");
+            }
+            return;
+          }
+
+          if (this.state.scene === "win") {
+            const playAgainClicked =
+              p.clicked && this.input.isPointInRect(p.x, p.y, this.nextLevelButton);
+            const titleClicked =
+              p.clicked && this.input.isPointInRect(p.x, p.y, this.restartButton);
+
+            if (playAgainClicked || this.input.wasKeyPressed("Enter") || this.input.wasKeyPressed("KeyR")) {
+              this.startNewGame(1);
+            } else if (titleClicked || this.input.wasKeyPressed("Escape")) {
+              this.state.scene = "title";
             }
             return;
           }
@@ -2395,6 +2410,12 @@
             this.drawVisitors(ctx, this.state.player);
             this.drawPlayer(ctx, this.state.player);
             this.renderLevelCompleteOverlay(ctx);
+          } else if (this.state.scene === "win") {
+            this.renderer.drawRoom(ctx, this.state, true);
+            this.drawMovingObstacles(ctx);
+            this.drawVisitors(ctx, this.state.player);
+            this.drawPlayer(ctx, this.state.player);
+            this.renderWinOverlay(ctx);
           } else if (this.state.scene === "time_up") {
             this.renderer.drawRoom(ctx, this.state, true);
             this.drawMovingObstacles(ctx);
@@ -2403,6 +2424,74 @@
             this.drawPlayer(ctx, this.state.player);
             this.renderTimeUpOverlay(ctx);
           }
+        }
+
+        renderWinOverlay(ctx) {
+          const W = CONFIG.LOGICAL_WIDTH;
+          const H = CONFIG.LOGICAL_HEIGHT;
+          const C = CONFIG.COLORS;
+
+          this.drawMotes(ctx);
+          ctx.fillStyle = "rgba(18, 12, 8, 0.72)";
+          ctx.fillRect(0, 0, W, H);
+
+          const panel = { x: 220, y: 120, w: 520, h: 360 };
+          ctx.save();
+          drawRoundedRect(ctx, panel.x, panel.y, panel.w, panel.h, 16);
+          ctx.fillStyle = "rgba(42, 29, 21, 0.96)";
+          ctx.fill();
+          ctx.lineWidth = 3.5;
+          ctx.strokeStyle = C.goldBright;
+          ctx.stroke();
+
+          drawRoundedRect(ctx, panel.x + 12, panel.y + 12, panel.w - 24, panel.h - 24, 10);
+          ctx.lineWidth = 1.2;
+          ctx.strokeStyle = "rgba(240, 203, 120, 0.5)";
+          ctx.stroke();
+
+          this.drawBookCrest(ctx, W / 2, 168);
+
+          ctx.fillStyle = C.goldBright;
+          ctx.font = "bold 36px Georgia, serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText("YOU WIN!", W / 2, 218);
+
+          ctx.fillStyle = C.cream;
+          ctx.font = "italic 16px Georgia, serif";
+          ctx.fillText("Master Librarian • All 3 Levels Complete!", W / 2, 250);
+
+          ctx.font = "bold 20px Georgia, serif";
+          ctx.fillStyle = "#7be098";
+          ctx.fillText(`FINAL SCORE: ${this.state.score}`, W / 2, 292);
+
+          const totalBooks = (this.state.books || []).length;
+          const doneReq = this.state.completedRequestIds ? this.state.completedRequestIds.size : 0;
+          ctx.font = "14.5px Georgia, serif";
+          ctx.fillStyle = C.cream;
+          ctx.fillText(
+            `Books Arranged: ${totalBooks}   •   Requests Completed: ${doneReq}`,
+            W / 2,
+            326
+          );
+
+          const hoverPlay = this.input.isPointInRect(
+            this.input.pointer.x,
+            this.input.pointer.y,
+            this.nextLevelButton
+          );
+          const hoverTitle = this.input.isPointInRect(
+            this.input.pointer.x,
+            this.input.pointer.y,
+            this.restartButton
+          );
+          drawButton(ctx, this.nextLevelButton, "PLAY AGAIN", hoverPlay);
+          drawButton(ctx, this.restartButton, "TITLE SCREEN", hoverTitle);
+
+          ctx.fillStyle = "rgba(250, 244, 230, 0.65)";
+          ctx.font = "12px Georgia, serif";
+          ctx.fillText("Enter / R: Play Again  •  ESC: Title Screen", W / 2, 440);
+          ctx.restore();
         }
 
         renderTimeUpOverlay(ctx) {
