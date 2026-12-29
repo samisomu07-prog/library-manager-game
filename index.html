@@ -944,9 +944,14 @@
           this.state.sessionTime = 0;
           this.state.player = {
             x: CONFIG.LOGICAL_WIDTH / 2,
-            y: 390,
-            radius: 16,
-            speed: 200,
+            y: 344,
+            vx: 0,
+            vy: 0,
+            radius: 17,
+            speed: 220,
+            facing: -Math.PI / 2, // facing toward bookshelves initially
+            walkCycle: 0,
+            moving: false,
             carrying: null,
           };
           this.state.shelves = this.renderer.shelfSlots.map((s) => ({
@@ -1017,7 +1022,7 @@
               return;
             }
 
-            // Phase 3+ gameplay updates (player, books, patrons, tasks) go here.
+            this.updatePlayer(dt);
             return;
           }
 
@@ -1035,6 +1040,117 @@
           }
         }
 
+        updatePlayer(dt) {
+          const player = this.state.player;
+          if (!player) return;
+
+          let dx = 0;
+          let dy = 0;
+          if (this.input.isKeyDown("KeyA") || this.input.isKeyDown("ArrowLeft")) dx -= 1;
+          if (this.input.isKeyDown("KeyD") || this.input.isKeyDown("ArrowRight")) dx += 1;
+          if (this.input.isKeyDown("KeyW") || this.input.isKeyDown("ArrowUp")) dy -= 1;
+          if (this.input.isKeyDown("KeyS") || this.input.isKeyDown("ArrowDown")) dy += 1;
+
+          // Normalize diagonal movement so speed is consistent in all directions
+          if (dx !== 0 && dy !== 0) {
+            const inv = 1 / Math.SQRT2;
+            dx *= inv;
+            dy *= inv;
+          }
+
+          const targetVx = dx * player.speed;
+          const targetVy = dy * player.speed;
+          const smoothing = Math.min(1, dt * 16);
+
+          player.vx += (targetVx - player.vx) * smoothing;
+          player.vy += (targetVy - player.vy) * smoothing;
+
+          player.x += player.vx * dt;
+          player.y += player.vy * dt;
+
+          const speedSq = player.vx * player.vx + player.vy * player.vy;
+          player.moving = speedSq > 16;
+          if (dx !== 0 || dy !== 0) {
+            player.facing = Math.atan2(dy, dx);
+          }
+          if (player.moving) {
+            player.walkCycle += dt * 12;
+          }
+
+          // Keep player inside the playable library floor boundaries
+          const bounds = {
+            minX: 8 + player.radius,
+            maxX: CONFIG.LOGICAL_WIDTH - 8 - player.radius,
+            minY: 164 + player.radius, // below the top wall & bookshelves
+            maxY: CONFIG.LOGICAL_HEIGHT - 8 - player.radius,
+          };
+          player.x = Math.max(bounds.minX, Math.min(bounds.maxX, player.x));
+          player.y = Math.max(bounds.minY, Math.min(bounds.maxY, player.y));
+        }
+
+        drawPlayer(ctx, player) {
+          if (!player) return;
+          const C = CONFIG.COLORS;
+          const bob = player.moving ? Math.sin(player.walkCycle) * 1.8 : 0;
+
+          ctx.save();
+          ctx.translate(player.x, player.y);
+
+          // Ground shadow
+          ctx.fillStyle = "rgba(30, 18, 10, 0.32)";
+          ctx.beginPath();
+          ctx.ellipse(0, player.radius - 2, player.radius * 0.92, player.radius * 0.48, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.rotate(player.facing);
+
+          // Shoulders / emerald librarian cardigan
+          ctx.fillStyle = "#2d6a5c";
+          ctx.beginPath();
+          ctx.ellipse(0, bob * 0.35, 13, 17, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = "#1a3f36";
+          ctx.lineWidth = 2;
+          ctx.stroke();
+
+          // Cream collar / apron accent
+          ctx.fillStyle = C.cream;
+          ctx.beginPath();
+          ctx.arc(4, 0, 6, -Math.PI * 0.6, Math.PI * 0.6);
+          ctx.fill();
+
+          // Head
+          ctx.fillStyle = "#f2c9a5";
+          ctx.beginPath();
+          ctx.arc(2, 0, 10.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = "#6e4730";
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+
+          // Hair & neat librarian bun on back
+          ctx.fillStyle = "#5a3522";
+          ctx.beginPath();
+          ctx.arc(0, 0, 10.5, Math.PI * 0.45, -Math.PI * 0.45);
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(-9.5, 0, 4.8, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Small glasses glints facing forward
+          ctx.fillStyle = "#2b211a";
+          ctx.fillRect(8, -4.5, 2.2, 3);
+          ctx.fillRect(8, 1.5, 2.2, 3);
+
+          // Slight golden badge pin
+          ctx.fillStyle = C.goldBright;
+          ctx.beginPath();
+          ctx.arc(4, -9.5, 2.3, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.restore();
+        }
+
         render() {
           const ctx = this.canvasManager.ctx;
           this.canvasManager.beginFrame();
@@ -1044,8 +1160,10 @@
             this.renderTitleOverlay(ctx);
           } else if (this.state.scene === "playing") {
             this.renderer.drawRoom(ctx, this.state, true);
+            this.drawPlayer(ctx, this.state.player);
           } else if (this.state.scene === "paused") {
             this.renderer.drawRoom(ctx, this.state, true);
+            this.drawPlayer(ctx, this.state.player);
             this.renderPauseOverlay(ctx);
           }
         }
