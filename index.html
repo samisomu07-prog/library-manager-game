@@ -236,14 +236,103 @@
       }
 
       /* ======================================================================
-       * 4. AUDIO MANAGER (Placeholder for future phases)
+       * 4. AUDIO MANAGER (Original Web Audio API SFX, Safe & Non-Blocking)
        * ==================================================================== */
       class AudioManager {
         constructor() {
           this.enabled = true;
+          this.ctx = null;
         }
-        play(/* name */) {
-          // Web Audio SFX hooks will be added in a later phase.
+
+        ensureContext() {
+          if (!this.enabled) return null;
+          try {
+            if (!this.ctx) {
+              const AudioCtx = window.AudioContext || window.webkitAudioContext;
+              if (!AudioCtx) return null;
+              this.ctx = new AudioCtx();
+            }
+            if (this.ctx.state === "suspended") {
+              this.ctx.resume().catch(() => {});
+            }
+            return this.ctx;
+          } catch {
+            return null;
+          }
+        }
+
+        toggle() {
+          this.enabled = !this.enabled;
+          if (this.enabled) this.play("book_pickup");
+          return this.enabled;
+        }
+
+        tone(freq, dur, type = "sine", vol = 0.08, delay = 0, freqEnd = null) {
+          const ctx = this.ensureContext();
+          if (!ctx) return;
+          try {
+            const now = ctx.currentTime + delay;
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, now);
+            if (freqEnd !== null) {
+              osc.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), now + dur);
+            }
+            gain.gain.setValueAtTime(0.0001, now);
+            gain.gain.linearRampToValueAtTime(vol, now + 0.015);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(now);
+            osc.stop(now + dur + 0.02);
+          } catch {
+            // Never interrupt gameplay due to audio errors
+          }
+        }
+
+        play(name) {
+          if (!this.enabled) return;
+          switch (name) {
+            case "ui_start":
+              this.tone(440, 0.14, "triangle", 0.07, 0);
+              this.tone(554.37, 0.18, "triangle", 0.07, 0.07);
+              break;
+            case "book_pickup":
+              this.tone(360, 0.09, "sine", 0.07, 0, 560);
+              break;
+            case "book_place_ok":
+              this.tone(523.25, 0.12, "triangle", 0.08, 0);
+              this.tone(659.25, 0.18, "triangle", 0.08, 0.08);
+              break;
+            case "book_place_wrong":
+              this.tone(210, 0.14, "sawtooth", 0.045, 0, 155);
+              this.tone(175, 0.16, "sawtooth", 0.04, 0.1, 130);
+              break;
+            case "visitor_served":
+              this.tone(523.25, 0.1, "triangle", 0.08, 0);
+              this.tone(659.25, 0.1, "triangle", 0.08, 0.07);
+              this.tone(783.99, 0.22, "triangle", 0.085, 0.14);
+              break;
+            case "warning_low_time":
+            case "warning_final":
+              this.tone(660, 0.1, "square", 0.035, 0);
+              this.tone(660, 0.12, "square", 0.035, 0.15);
+              break;
+            case "level_complete":
+              this.tone(523.25, 0.14, "triangle", 0.09, 0);
+              this.tone(659.25, 0.14, "triangle", 0.09, 0.11);
+              this.tone(783.99, 0.14, "triangle", 0.09, 0.22);
+              this.tone(1046.5, 0.36, "triangle", 0.1, 0.33);
+              break;
+            case "time_up":
+              this.tone(392, 0.18, "triangle", 0.07, 0);
+              this.tone(311.13, 0.22, "triangle", 0.07, 0.16);
+              this.tone(261.63, 0.35, "triangle", 0.07, 0.34);
+              break;
+            default:
+              break;
+          }
         }
       }
 
@@ -1076,14 +1165,14 @@
             }
           }
 
-          // Right block: Controls hint
+          // Right block: Controls & SFX toggle hint
           ctx.textAlign = "right";
           ctx.font = "bold 10.5px Georgia, serif";
-          ctx.fillStyle = "rgba(250, 244, 230, 0.72)";
-          ctx.fillText("E: Interact", W - 14, 18);
+          ctx.fillStyle = state.sfxEnabled === false ? "#f27d6b" : "#7be098";
+          ctx.fillText(`M: SFX ${state.sfxEnabled === false ? "OFF" : "ON"}`, W - 14, 18);
           ctx.font = "10.5px Georgia, serif";
-          ctx.fillStyle = "rgba(250, 244, 230, 0.55)";
-          ctx.fillText("P: Pause  |  ESC: Title", W - 14, 37);
+          ctx.fillStyle = "rgba(250, 244, 230, 0.58)";
+          ctx.fillText("E: Interact  |  P: Pause", W - 14, 37);
         }
       }
 
@@ -1366,6 +1455,10 @@
         update(dt) {
           this.state.time += dt;
           this.updateMotes(dt);
+
+          if (this.input.wasKeyPressed("KeyM")) {
+            this.state.sfxEnabled = this.audio.toggle();
+          }
 
           const p = this.input.pointer;
 
