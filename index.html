@@ -1029,6 +1029,12 @@
           }));
           this.state.books = createInitialBooks();
           this.state.feedback = [];
+          this.state.visitors = [
+            this.createVisitor(0),
+            this.createVisitor(1),
+            this.createVisitor(2),
+          ];
+          this.state.visitorRespawnTimer = 0;
           this.audio.play("ui_start");
         }
 
@@ -1094,6 +1100,7 @@
             }
 
             this.updatePlayer(dt);
+            this.updateVisitors(dt);
             this.updateFeedback(dt);
             if (this.input.wasKeyPressed("KeyE")) {
               this.handleInteraction();
@@ -1419,12 +1426,219 @@
           return best;
         }
 
+        createVisitor(slotIndex) {
+          const slots = [
+            { x: 392, y: 492 },
+            { x: 480, y: 492 },
+            { x: 568, y: 492 },
+          ];
+          const shirtPalette = ["#4b7b9a", "#c96f53", "#6d5f9e", "#4f8c6e", "#b87a3b"];
+          const hairPalette = ["#3d281c", "#6e472b", "#262121", "#8c5c32", "#4a3228"];
+          const cats = CONFIG.CATEGORIES;
+          const cat = cats[Math.floor(Math.random() * cats.length)];
+          const pos = slots[slotIndex % slots.length];
+          const idNum = Math.floor(100 + Math.random() * 900);
+
+          return {
+            id: `visitor-${slotIndex}-${idNum}`,
+            slot: slotIndex,
+            x: pos.x,
+            y: pos.y,
+            radius: 15,
+            requestedCategory: cat.key,
+            requestedLabel: cat.label,
+            requestColor: cat.color,
+            shirtColor: shirtPalette[Math.floor(Math.random() * shirtPalette.length)],
+            hairColor: hairPalette[Math.floor(Math.random() * hairPalette.length)],
+            idlePhase: Math.random() * Math.PI * 2,
+            status: "waiting", // "waiting" | "served"
+          };
+        }
+
+        updateVisitors(dt) {
+          if (!this.state.visitors) return;
+          for (const v of this.state.visitors) {
+            v.idlePhase += dt * 2.4;
+          }
+
+          // Respawn a new visitor into an empty slot after a short pause
+          if (this.state.visitors.length < 3) {
+            this.state.visitorRespawnTimer += dt;
+            if (this.state.visitorRespawnTimer >= 2.5) {
+              this.state.visitorRespawnTimer = 0;
+              const occupied = new Set(this.state.visitors.map((v) => v.slot));
+              for (let s = 0; s < 3; s++) {
+                if (!occupied.has(s)) {
+                  this.state.visitors.push(this.createVisitor(s));
+                  break;
+                }
+              }
+            }
+          }
+        }
+
+        findNearestVisitor(player, maxDist = 74) {
+          if (!player || !this.state.visitors) return null;
+          let best = null;
+          let bestDist = maxDist;
+          for (const v of this.state.visitors) {
+            if (v.status !== "waiting") continue;
+            const d = Math.hypot(player.x - v.x, player.y - v.y);
+            if (d <= bestDist) {
+              bestDist = d;
+              best = v;
+            }
+          }
+          return best;
+        }
+
+        drawVisitors(ctx, player) {
+          if (!this.state.visitors) return;
+          const C = CONFIG.COLORS;
+          const nearest = this.findNearestVisitor(player, 74);
+
+          for (const v of this.state.visitors) {
+            if (v.status !== "waiting") continue;
+            const bob = Math.sin(v.idlePhase) * 1.1;
+            const isNearest = nearest && nearest.id === v.id && player && player.carrying;
+
+            ctx.save();
+            ctx.translate(v.x, v.y);
+
+            // Ground shadow
+            ctx.fillStyle = "rgba(30, 18, 10, 0.28)";
+            ctx.beginPath();
+            ctx.ellipse(0, v.radius - 2, v.radius * 0.88, v.radius * 0.44, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Highlight ring when player approaches carrying a book
+            if (isNearest) {
+              const matches = player.carrying.category === v.requestedCategory;
+              ctx.strokeStyle = matches ? "#7be098" : "#f27d6b";
+              ctx.lineWidth = 2.5;
+              ctx.beginPath();
+              ctx.arc(0, 0, v.radius + 7, 0, Math.PI * 2);
+              ctx.stroke();
+            }
+
+            // Shoulders / shirt facing up toward reception
+            ctx.fillStyle = v.shirtColor;
+            ctx.beginPath();
+            ctx.ellipse(0, bob * 0.3, 14, 10.5, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = "#2b1d14";
+            ctx.lineWidth = 1.8;
+            ctx.stroke();
+
+            // Head
+            ctx.fillStyle = "#f0c6a2";
+            ctx.beginPath();
+            ctx.arc(0, -1 + bob * 0.35, 9.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = "#5c3d28";
+            ctx.lineWidth = 1.4;
+            ctx.stroke();
+
+            // Hair cap (facing up toward counter)
+            ctx.fillStyle = v.hairColor;
+            ctx.beginPath();
+            ctx.arc(0, 1 + bob * 0.35, 9.5, 0, Math.PI);
+            ctx.fill();
+
+            ctx.restore();
+
+            // Speech bubble showing requested book category
+            ctx.save();
+            const label = v.requestedLabel.slice(0, 4);
+            const bw = 62;
+            const bh = 22;
+            const bx = v.x - bw / 2;
+            const by = v.y - 44 + bob * 0.5;
+
+            drawRoundedRect(ctx, bx, by, bw, bh, 8);
+            ctx.fillStyle = "rgba(250, 244, 230, 0.96)";
+            ctx.fill();
+            ctx.strokeStyle = v.requestColor;
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            // Tiny pointer triangle
+            ctx.beginPath();
+            ctx.moveTo(v.x - 4, by + bh);
+            ctx.lineTo(v.x, by + bh + 6);
+            ctx.lineTo(v.x + 4, by + bh);
+            ctx.closePath();
+            ctx.fillStyle = "rgba(250, 244, 230, 0.96)";
+            ctx.fill();
+            ctx.strokeStyle = v.requestColor;
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+
+            // Category color dot
+            ctx.fillStyle = v.requestColor;
+            ctx.beginPath();
+            ctx.arc(bx + 12, by + bh / 2, 4.5, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Short category code
+            ctx.fillStyle = C.ink;
+            ctx.font = "bold 9.5px Georgia, serif";
+            ctx.textAlign = "left";
+            ctx.textBaseline = "middle";
+            ctx.fillText(label, bx + 20, by + bh / 2 + 0.5);
+
+            // Interaction prompt when player is nearby with a book
+            if (isNearest) {
+              const matches = player.carrying.category === v.requestedCategory;
+              const prompt = matches ? "[E] DELIVER (+25)" : `WANTS ${v.requestedLabel}`;
+              ctx.font = "bold 10px Georgia, serif";
+              const pw = ctx.measureText(prompt).width + 14;
+              drawRoundedRect(ctx, v.x - pw / 2, v.y + 20, pw, 18, 9);
+              ctx.fillStyle = "rgba(38, 26, 19, 0.92)";
+              ctx.fill();
+              ctx.strokeStyle = matches ? "#7be098" : "#f27d6b";
+              ctx.lineWidth = 1.4;
+              ctx.stroke();
+              ctx.fillStyle = C.cream;
+              ctx.textAlign = "center";
+              ctx.fillText(prompt, v.x, v.y + 29.5);
+            }
+            ctx.restore();
+          }
+        }
+
         handleInteraction() {
           const player = this.state.player;
           if (!player) return;
 
-          // If carrying a book, try placing it on a nearby bookshelf
+          // If carrying a book, check nearby visitor first, then nearby shelf
           if (player.carrying) {
+            const visitor = this.findNearestVisitor(player, 74);
+            if (visitor) {
+              const book = player.carrying;
+              if (book.category === visitor.requestedCategory) {
+                book.status = "shelved";
+                visitor.status = "served";
+                this.state.visitors = this.state.visitors.filter((v) => v.id !== visitor.id);
+                player.carrying = null;
+                player.animState = player.moving ? "walking" : "idle";
+                this.state.score += 25;
+                this.state.patronsServed += 1;
+                this.showFeedback(`+25! Delivered ${book.categoryLabel}`, "#7be098", visitor.x, visitor.y - 26, 1.6);
+                this.audio.play("visitor_served");
+              } else {
+                this.showFeedback(
+                  `Visitor wants ${visitor.requestedLabel}!`,
+                  "#f27d6b",
+                  visitor.x,
+                  visitor.y - 26,
+                  1.7
+                );
+                this.audio.play("book_place_wrong");
+              }
+              return;
+            }
+
             const shelf = this.findNearestShelf(player, 68);
             if (!shelf) return;
 
@@ -1614,12 +1828,14 @@
           } else if (this.state.scene === "playing") {
             this.renderer.drawRoom(ctx, this.state, true);
             this.drawBooks(ctx, this.state.books, this.state.player);
+            this.drawVisitors(ctx, this.state.player);
             this.drawShelfPrompt(ctx, this.state.player);
             this.drawPlayer(ctx, this.state.player);
             this.drawFeedback(ctx);
           } else if (this.state.scene === "paused") {
             this.renderer.drawRoom(ctx, this.state, true);
             this.drawBooks(ctx, this.state.books, this.state.player);
+            this.drawVisitors(ctx, this.state.player);
             this.drawPlayer(ctx, this.state.player);
             this.drawFeedback(ctx);
             this.renderPauseOverlay(ctx);
