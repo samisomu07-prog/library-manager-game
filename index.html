@@ -269,16 +269,29 @@
         };
       }
 
-      function createInitialBooks() {
+      function createInitialBooks(level = 1) {
         const catMap = Object.fromEntries(CONFIG.CATEGORIES.map((c) => [c.key, c]));
-        // Level 1: Library Basics — 5 clearly placed misplaced books (1 per category)
-        const placements = [
-          { key: "fiction", x: 162, y: 268, rot: -0.18 },
-          { key: "science", x: 482, y: 254, rot: 0.14 },
-          { key: "history", x: 748, y: 232, rot: -0.16 },
-          { key: "technology", x: 186, y: 316, rot: 0.2 },
-          { key: "literature", x: 754, y: 446, rot: -0.12 },
-        ];
+        // Level 1: Library Basics — 5 misplaced books (1 per category)
+        // Level 2: Busy Library — 8 misplaced books across the floor
+        const placements =
+          level === 2
+            ? [
+                { key: "fiction", x: 158, y: 264, rot: -0.22 },
+                { key: "science", x: 186, y: 318, rot: 0.16 },
+                { key: "history", x: 480, y: 232, rot: -0.14 },
+                { key: "technology", x: 752, y: 222, rot: 0.24 },
+                { key: "literature", x: 842, y: 288, rot: -0.18 },
+                { key: "fiction", x: 138, y: 452, rot: 0.15 },
+                { key: "science", x: 326, y: 508, rot: -0.24 },
+                { key: "history", x: 758, y: 446, rot: 0.12 },
+              ]
+            : [
+                { key: "fiction", x: 162, y: 268, rot: -0.18 },
+                { key: "science", x: 482, y: 254, rot: 0.14 },
+                { key: "history", x: 748, y: 232, rot: -0.16 },
+                { key: "technology", x: 186, y: 316, rot: 0.2 },
+                { key: "literature", x: 754, y: 446, rot: -0.12 },
+              ];
         return placements.map((p, idx) => {
           const cat = catMap[p.key];
           return {
@@ -952,10 +965,14 @@
           const completedTasks = Math.max(0, completedBooks) + doneReq;
           const progress = totalTasks > 0 ? Math.min(1, completedTasks / totalTasks) : 0;
 
-          // Format elapsed timer MM:SS
-          const secs = Math.floor(state.sessionTime || 0);
+          // Format timer MM:SS (countdown for timed levels, elapsed for Level 1)
+          const hasLimit = typeof state.timeLimit === "number" && state.timeLimit > 0;
+          const secs = hasLimit
+            ? Math.max(0, Math.ceil(state.timeRemaining || 0))
+            : Math.floor(state.sessionTime || 0);
           const mm = String(Math.floor(secs / 60)).padStart(2, "0");
           const ss = String(secs % 60).padStart(2, "0");
+          const lowTime = hasLimit && secs <= 30;
 
           // Top HUD bar (58px tall — never blocks the playable room below y=58)
           ctx.fillStyle = C.hudBg;
@@ -978,7 +995,7 @@
           ctx.fillText(`LV${state.level || 1}: ${(state.levelName || "Library Basics").toUpperCase()}`, 14, 18);
 
           ctx.font = "12px Georgia, serif";
-          ctx.fillStyle = "rgba(250, 244, 230, 0.85)";
+          ctx.fillStyle = lowTime ? "#f27d6b" : "rgba(250, 244, 230, 0.85)";
           ctx.fillText(`TIME ${mm}:${ss}  •  TASK ${Math.round(progress * 100)}%`, 14, 37);
 
           // Divider
@@ -1085,7 +1102,7 @@
           this.loop = this.loop.bind(this);
         }
 
-        startNewGame() {
+        startNewGame(level = 1) {
           const prevTime = this.state.time;
           this.state = createInitialState();
           this.state.time = prevTime;
@@ -1110,13 +1127,16 @@
             ...s,
             books: [],
           }));
-          this.state.level = 1;
-          this.state.levelName = "Library Basics";
-          this.state.targetRequests = 3;
+          const isLevel2 = level === 2;
+          this.state.level = isLevel2 ? 2 : 1;
+          this.state.levelName = isLevel2 ? "Busy Library" : "Library Basics";
+          this.state.targetRequests = isLevel2 ? 5 : 3;
+          this.state.timeLimit = isLevel2 ? 180 : null;
+          this.state.timeRemaining = isLevel2 ? 180 : null;
           this.state.levelCompleted = false;
           this.state.levelBonusAwarded = false;
           this.state.levelNotice = "";
-          this.state.books = createInitialBooks();
+          this.state.books = createInitialBooks(this.state.level);
           this.state.feedback = [];
           this.state.nextRequestId = 1;
           this.state.requests = [];
@@ -1183,6 +1203,14 @@
 
           if (this.state.scene === "playing") {
             this.state.sessionTime += dt;
+            if (typeof this.state.timeRemaining === "number") {
+              this.state.timeRemaining = Math.max(0, this.state.timeRemaining - dt);
+              if (this.state.timeRemaining <= 0) {
+                this.state.scene = "time_up";
+                this.audio.play("time_up");
+                return;
+              }
+            }
             if (this.input.wasKeyPressed("KeyP")) {
               this.state.scene = "paused";
               return;
@@ -1199,7 +1227,7 @@
               this.handleInteraction();
             }
 
-            // Check Level 1 completion ONCE (never duplicates rewards)
+            // Check level completion ONCE (never duplicates rewards)
             const floorBooks = this.state.books.filter((b) => b.status === "floor").length;
             const carrying = Boolean(this.state.player && this.state.player.carrying);
             const doneRequests = this.state.completedRequestIds.size;
@@ -1227,11 +1255,28 @@
               p.clicked && this.input.isPointInRect(p.x, p.y, this.restartButton);
 
             if (nextClicked || this.input.wasKeyPressed("Enter")) {
-              this.state.levelNotice = "Level 2 coming in the next phase — replaying Level 1!";
-              this.audio.play("ui_start");
+              if (this.state.level === 1) {
+                this.startNewGame(2);
+              } else {
+                this.startNewGame(1);
+              }
             } else if (restartClicked || this.input.wasKeyPressed("KeyR")) {
-              this.startNewGame();
+              this.startNewGame(this.state.level);
             } else if (this.input.wasKeyPressed("Escape")) {
+              this.state.scene = "title";
+            }
+            return;
+          }
+
+          if (this.state.scene === "time_up") {
+            const retryClicked =
+              p.clicked && this.input.isPointInRect(p.x, p.y, this.resumeButton);
+            const titleClicked =
+              p.clicked && this.input.isPointInRect(p.x, p.y, this.titleButton);
+
+            if (retryClicked || this.input.wasKeyPressed("Enter") || this.input.wasKeyPressed("KeyR")) {
+              this.startNewGame(this.state.level || 2);
+            } else if (titleClicked || this.input.wasKeyPressed("Escape")) {
               this.state.scene = "title";
             }
             return;
